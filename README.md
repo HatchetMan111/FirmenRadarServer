@@ -223,8 +223,11 @@ pct enter <CTID>
 | Playwright Desktop-E2E | Setup → Demo → Suche → Detail/Notiz → Beobachten → Watchlist → Auswertung → Verlauf → Einstellungen → Theme, 0 Console-/Page-Errors |
 | Playwright Mobile | 6 Breiten (320–430 px) × alle Routen + Detail-Drawer + Login: kein horizontales Overflow, Inputs ≥ 16 px, Touch-Ziele ≥ 40 px |
 | Vite Production-Build | grün (`dist/index.html`, Assets) |
+| **Live-Lauf auf Proxmox VE** | **CT 200 auf ProxSmartHome, `http://10.120.1.157:8790`** – Install/Update/Reboot-Test grün, 2 echte Live-Suchen („Deutsche Bahn“ → 14 Treffer, 4 s), Cache-Treffer ohne Kontingentverbrauch, Watchlist/Notiz/Export/Charts live geprüft, 0 Console-/Page-Errors |
 
-> **Noch offen:** Ein echter Lauf des Installers auf einem Proxmox-VE-Host inkl. Reboot-Test (`pct reboot …`) konnte in dieser Umgebung nicht ausgeführt werden (kein PVE-Zugriff). Der Mock-Harness deckt die Installer-Logik ab; der erste echte Lauf sollte mit `--status` und Reboot-Test verifiziert werden.
+> **Live-Fund & Fix (2026-12-19):** Auf dem langsamen Thin-Pool von ProxSmartHome brauchte der erste Kaltstart ~42 s – das ursprüngliche Healthcheck-Fenster von 30 s lief zu früh ab. Der Installer wartet jetzt bis zu 120 s (Commit `d37d3db`) und lief anschließend als `--update` erfolgreich durch. Reboot-Test: `pct reboot 200` → Service nach ~2 s wieder aktiv, Health 200, Daten/Session/Watchlist erhalten.
+>
+> **Noch offen:** Push nach GitHub (`HatchetMan111/FirmenRadar` muss von Phil angelegt werden); danach `--update` über den offiziellen One-Liner möglich. Bis dahin wurde der Live-Container aus einem lokalen Quell-Tarball installiert.
 
 Tests selbst ausführen (Backend):
 
