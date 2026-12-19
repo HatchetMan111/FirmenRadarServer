@@ -39,7 +39,7 @@ FirmenRadar durchsucht das gemeinsame Registerportal der Länder ([handelsregist
 Auf dem Proxmox-VE-Host als root (Proxmox 8/9, x86_64 oder arm64):
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadar/main/install/firmenradar.sh)"
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadarServer/main/install/firmenradar.sh)"
 ```
 
 Das Script prüft die Umgebung, wählt automatisch Storage (Thin-Pool bevorzugt) und ein zur Host-Architektur passendes Debian-Template, legt den LXC-Container an, installiert Python-Umgebung + Frontend-Build, richtet den systemd-Service ein und verifiziert Health-Check und Erreichbarkeit vom Host.
@@ -47,13 +47,13 @@ Das Script prüft die Umgebung, wählt automatisch Storage (Thin-Pool bevorzugt)
 Ohne Rückfragen (Automation):
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadar/main/install/firmenradar.sh)" -- --non-interactive
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadarServer/main/install/firmenradar.sh)" -- --non-interactive
 ```
 
 Mit eigener ID, statischer IP und anderem Port (Optionen hinter dem schließenden Anführungszeichen):
 
 ```bash
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadar/main/install/firmenradar.sh)" \
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadarServer/main/install/firmenradar.sh)" \
   -- --id 210 --ip 192.168.1.50/24 --gateway 192.168.1.1 --port 8790
 ```
 
@@ -142,7 +142,7 @@ Zusätzlich werden Umgebungsvariablen als Defaults akzeptiert: `CTID`, `CT_HOSTN
 2. **Container**: `pct create` unprivileged, `nesting=1,keyctl=1`, `onboot=1`, `--start 1`; wartet auf IPv4; prüft DNS dreifach und richtet bei Bedarf Fallback-Nameserver + DHCP-Hook ein.
 3. **Im Container** (idempotent):
    - Pakete: `python3`, `python3-venv`, `python3-pip`, `curl`, `ca-certificates`, `gnupg`, `nodejs`, `npm`, `tzdata` (apt mit Sandbox-Fallback); Node.js 22 von NodeSource, falls Debian-Node < 18.
-   - Quellcode-Tarball von GitHub (`codeload.github.com/HatchetMan111/FirmenRadar`), Kopie nach `/opt/firmenradar/backend` und `/opt/firmenradar/frontend`.
+   - Quellcode-Tarball von GitHub (`codeload.github.com/HatchetMan111/FirmenRadarServer`), Kopie nach `/opt/firmenradar/backend` und `/opt/firmenradar/frontend`.
    - Python-venv `/opt/firmenradar/.venv` + `pip install -r requirements.txt`.
    - Frontend: `npm ci` (Fallback `npm install`) + `npm run build` → `/opt/firmenradar/frontend/dist`; `node_modules` wird danach entfernt.
    - Systemuser `firmenradar`, Datenverzeichnis `/var/lib/firmenradar`, Laufzeit-Env `/opt/firmenradar/.env.runtime` (`FR_PORT`, `FR_DATA_DIR`, `FR_DB_PATH`, `FR_FRONTEND_DIST`, …).
@@ -170,13 +170,13 @@ Bei `--update` wird der Port aus `/opt/firmenradar/.env.runtime` gelesen (sofern
 
 ```bash
 # Update (Code + Frontend; Daten & Einstellungen bleiben)
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadar/main/install/firmenradar.sh)" -- --update
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadarServer/main/install/firmenradar.sh)" -- --update
 
 # Status
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadar/main/install/firmenradar.sh)" -- --status
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadarServer/main/install/firmenradar.sh)" -- --status
 
 # Deinstallieren (Container + Daten werden gelöscht)
-bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadar/main/install/firmenradar.sh)" -- --uninstall
+bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadarServer/main/install/firmenradar.sh)" -- --uninstall
 ```
 
 Manuell im Container:
@@ -227,7 +227,7 @@ pct enter <CTID>
 
 > **Live-Fund & Fix (2026-12-19):** Auf dem langsamen Thin-Pool von ProxSmartHome brauchte der erste Kaltstart ~42 s – das ursprüngliche Healthcheck-Fenster von 30 s lief zu früh ab. Der Installer wartet jetzt bis zu 120 s (Commit `d37d3db`). Anschließend wurden `--update`, `pct reboot` und ein kompletter Clean-Install mit `--force` erfolgreich durchlaufen (Service nach Reboot in ~24 s wieder HEALTHY, `onboot=1`, Setup-Screen aktiv). Hinweis: Die CT-IP kam per DHCP und wechselte beim Neuaufsetzen (.157 → .109) – für eine feste URL DHCP-Reservierung im Router setzen oder `--ip/--gateway` beim Install nutzen.
 >
-> **Noch offen:** Push nach GitHub (`HatchetMan111/FirmenRadar` muss von Phil angelegt werden); erst danach funktioniert der One-Liner aus `raw.githubusercontent.com`. Der Live-Container wurde bis dahin aus einem lokalen Quell-Tarball installiert.
+> **GitHub-Repository:** [HatchetMan111/FirmenRadarServer](https://github.com/HatchetMan111/FirmenRadarServer) – der One-Liner oben lädt das Install-Script direkt von `raw.githubusercontent.com`, der Quellcode-Tarball kommt aus diesem Repo.
 
 Tests selbst ausführen (Backend):
 

@@ -1,6 +1,6 @@
 [Unit]
 Description=FirmenRadar – Handelsregister-Recherche & Analyse
-Documentation=https://github.com/HatchetMan111/FirmenRadar
+Documentation=https://github.com/HatchetMan111/FirmenRadarServer
 After=network-online.target
 Wants=network-online.target
 

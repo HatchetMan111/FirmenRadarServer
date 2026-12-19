@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  🛰️  FirmenRadar – One-Click-Installer (Proxmox VE)
-#  Repo: https://github.com/HatchetMan111/FirmenRadar
+#  Repo: https://github.com/HatchetMan111/FirmenRadarServer
 #
 #  Erstellt einen unprivilegierten LXC-Container und installiert FirmenRadar:
 #  eine lokale Weboberfläche zur Handelsregister-Recherche (handelsregister.de)
@@ -16,7 +16,7 @@
 #    - Daten in /var/lib/firmenradar (bleiben bei --update erhalten)
 #
 #  Installation (auf dem Proxmox-Host als root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadar/main/install/firmenradar.sh)"
+#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadarServer/main/install/firmenradar.sh)"
 #
 #  Mit Optionen (direkt hinter dem schließenden Anführungszeichen):
 #    ... " --id 210 --port 8790 --memory 2048 --ip 192.168.1.50/24 --gateway 192.168.1.1
@@ -39,14 +39,14 @@ HEALTH_PATH="/health"
 APP_PORT="${PORT:-8790}"
 PORT_SET="false"
 REPO_OWNER="HatchetMan111"
-REPO_NAME="FirmenRadar"
+REPO_NAME="FirmenRadarServer"
 REPO_BRANCH="main"
 SOURCE_TARBALL_URL="${SOURCE_TARBALL_URL:-https://codeload.github.com/${REPO_OWNER}/${REPO_NAME}/tar.gz/refs/heads/${REPO_BRANCH}}"
 NODE_MIN_MAJOR=18
 TZ_NAME="${TZ_NAME:-Europe/Berlin}"
 
 # shellcheck disable=SC2016  # Absicht: Literal für Ausgabe/Hinweise
-ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadar/main/install/firmenradar.sh)"'
+ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/FirmenRadarServer/main/install/firmenradar.sh)"'
 
 # Container-Defaults: Python-Backend + einmaliger Vite-Build
 CT_ID="${CTID:-}"
