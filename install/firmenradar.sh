@@ -821,7 +821,8 @@ systemctl restart firmenradar
 
 echo ">>> Healthcheck im Container (Port ${PORT}) ..."
 PORT_OK=""
-for _ in $(seq 1 30); do
+# Großzügiges Fenster: auf langsamen Hosts/Thin-Pools kann der Kaltstart > 30 s dauern.
+for _ in $(seq 1 120); do
   if curl -fsS -o /dev/null --max-time 2 "http://127.0.0.1:${PORT}/health"; then
     PORT_OK=1
     break
@@ -875,7 +876,7 @@ verify_installation() {
       break
     fi
     tries=$((tries + 1))
-    if (( tries >= 30 )); then
+    if (( tries >= 120 )); then
       diag=$(pct exec "$ct_id" -- sh -c "journalctl -u ${SERVICE_NAME} -n 30 --no-pager 2>/dev/null || true" 2>/dev/null || true)
       die "Service ${SERVICE_NAME} läuft nicht.
 ${diag}
@@ -900,7 +901,7 @@ ${diag}
       break
     fi
     tries=$((tries + 1))
-    if (( tries >= 30 )); then
+    if (( tries >= 120 )); then
       diag=$(pct exec "$ct_id" -- sh -c "
           echo '--- Listener auf Port ${APP_PORT} (ss -tlnp) ---'
           ss -tlnp 2>/dev/null | grep -E '[:.]${APP_PORT}' || echo '  (KEIN Listener auf Port ${APP_PORT})'
