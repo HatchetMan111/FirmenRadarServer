@@ -223,11 +223,11 @@ pct enter <CTID>
 | Playwright Desktop-E2E | Setup → Demo → Suche → Detail/Notiz → Beobachten → Watchlist → Auswertung → Verlauf → Einstellungen → Theme, 0 Console-/Page-Errors |
 | Playwright Mobile | 6 Breiten (320–430 px) × alle Routen + Detail-Drawer + Login: kein horizontales Overflow, Inputs ≥ 16 px, Touch-Ziele ≥ 40 px |
 | Vite Production-Build | grün (`dist/index.html`, Assets) |
-| **Live-Lauf auf Proxmox VE** | **CT 200 auf ProxSmartHome, `http://10.120.1.157:8790`** – Install/Update/Reboot-Test grün, 2 echte Live-Suchen („Deutsche Bahn“ → 14 Treffer, 4 s), Cache-Treffer ohne Kontingentverbrauch, Watchlist/Notiz/Export/Charts live geprüft, 0 Console-/Page-Errors |
+| **Live-Lauf auf Proxmox VE** | **CT 200 auf ProxSmartHome, `http://10.120.1.109:8790`** (frischer Clean-Install mit `--force`, Setup-Screen wartet) – Install/Update/Reboot-Test grün, 2 echte Live-Suchen („Deutsche Bahn“ → 14 Treffer, 4 s), Cache-Treffer ohne Kontingentverbrauch, Watchlist/Notiz/Export/Charts live geprüft, 0 Console-/Page-Errors |
 
-> **Live-Fund & Fix (2026-12-19):** Auf dem langsamen Thin-Pool von ProxSmartHome brauchte der erste Kaltstart ~42 s – das ursprüngliche Healthcheck-Fenster von 30 s lief zu früh ab. Der Installer wartet jetzt bis zu 120 s (Commit `d37d3db`) und lief anschließend als `--update` erfolgreich durch. Reboot-Test: `pct reboot 200` → Service nach ~2 s wieder aktiv, Health 200, Daten/Session/Watchlist erhalten.
+> **Live-Fund & Fix (2026-12-19):** Auf dem langsamen Thin-Pool von ProxSmartHome brauchte der erste Kaltstart ~42 s – das ursprüngliche Healthcheck-Fenster von 30 s lief zu früh ab. Der Installer wartet jetzt bis zu 120 s (Commit `d37d3db`). Anschließend wurden `--update`, `pct reboot` und ein kompletter Clean-Install mit `--force` erfolgreich durchlaufen (Service nach Reboot in ~24 s wieder HEALTHY, `onboot=1`, Setup-Screen aktiv). Hinweis: Die CT-IP kam per DHCP und wechselte beim Neuaufsetzen (.157 → .109) – für eine feste URL DHCP-Reservierung im Router setzen oder `--ip/--gateway` beim Install nutzen.
 >
-> **Noch offen:** Push nach GitHub (`HatchetMan111/FirmenRadar` muss von Phil angelegt werden); danach `--update` über den offiziellen One-Liner möglich. Bis dahin wurde der Live-Container aus einem lokalen Quell-Tarball installiert.
+> **Noch offen:** Push nach GitHub (`HatchetMan111/FirmenRadar` muss von Phil angelegt werden); erst danach funktioniert der One-Liner aus `raw.githubusercontent.com`. Der Live-Container wurde bis dahin aus einem lokalen Quell-Tarball installiert.
 
 Tests selbst ausführen (Backend):
 
