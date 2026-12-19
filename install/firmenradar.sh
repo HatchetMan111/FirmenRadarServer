@@ -199,8 +199,9 @@ need_val() {
 
 parse_args() {
   # ECHTES bash -c-Muster: Optionen hinter dem schließenden Anführungszeichen
-  # landen als $0 beim Script – wieder einsortieren.
-  if [[ "${0:-}" == --* ]]; then
+  # landen als $0 beim Script – wieder einsortieren. Bei `bash -c "...script..." --
+  # --force` ist $0 dagegen der Trenner "--" (die Optionen stehen schon in $@).
+  if [[ "${0:-}" == --* && "${0:-}" != "--" ]]; then
     set -- "$0" "$@"
   fi
 
@@ -240,6 +241,7 @@ parse_args() {
       --uninstall)       UNINSTALL="true"; shift ;;
       --status)          STATUS_CHECK="true"; shift ;;
       --debug|-x)        set -x; shift ;;
+      --)                shift ;;  # optionaler Trenner (z. B. bash script -- --force)
       -h|--help)         usage; exit 0 ;;
       -*)                err "Unbekannte Option: $1"; usage >&2; exit 1 ;;
       *)                 err "Unerwartetes Argument: $1"; usage >&2; exit 1 ;;

@@ -852,6 +852,37 @@ run --rootfs
 assert_nonzero
 assert_out "braucht einen Wert"
 
+t "O5 Trenner -- vor Optionen (direkt und im README-bash-c-Muster)"
+reset_state
+run -- --status
+assert_exit 0
+assert_out "Kein Container mit Hostname"
+OUT="$CASE_DIR/out-bashc.log"
+set +e
+if [[ "$(id -u)" -ne 0 ]] && command -v unshare >/dev/null 2>&1 && unshare -rm true 2>/dev/null; then
+  unshare -rm bash -c "$(cat "$INSTALLER")" -- --status >"$OUT" 2>&1 </dev/null
+else
+  bash -c "$(cat "$INSTALLER")" -- --status >"$OUT" 2>&1 </dev/null
+fi
+RC=$?
+set -e
+assert_exit 0
+assert_out "Kein Container mit Hostname"
+
+t "O6 README-bash-c-Muster mit Optionen hinter --"
+reset_state
+OUT="$CASE_DIR/out-bashc-opts.log"
+set +e
+if [[ "$(id -u)" -ne 0 ]] && command -v unshare >/dev/null 2>&1 && unshare -rm true 2>/dev/null; then
+  unshare -rm bash -c "$(cat "$INSTALLER")" -- --rootfs 2 >"$OUT" 2>&1 </dev/null
+else
+  bash -c "$(cat "$INSTALLER")" -- --rootfs 2 >"$OUT" 2>&1 </dev/null
+fi
+RC=$?
+set -e
+assert_nonzero
+assert_out "Disk muss mindestens 4 GB"
+
 # ══════════════════════════ Ergebnis ════════════════════════════════════════
 echo
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"

@@ -217,7 +217,7 @@ pct enter <CTID>
 | Prüfung | Ergebnis |
 |---|---|
 | `python3 -m pytest` (Backend) | **42 passed** – Parser (echte HTML-Fixture), Formular-Mapping, Rate-Limit/Cache, Watchlist-Diff, Stats, Export, Auth, API (TestClient) |
-| `bash harness/run.sh` (Mock-Harness) | **215 passed** – CLI/Validierung, Happy Path, Storage/Template-Wahl (arch-bewusst), Idempotenz, `--force`, `--update` (Port-Erhalt), `--status`, `--uninstall`, DNS-Fallback, Fehlerkette, explizite Optionen, belegte IDs |
+| `bash harness/run.sh` (Mock-Harness) | **221 passed** – CLI/Validierung (inkl. README-`bash -c … -- optionen`-Muster), Happy Path, Storage/Template-Wahl (arch-bewusst), Idempotenz, `--force`, `--update` (Port-Erhalt), `--status`, `--uninstall`, DNS-Fallback, Fehlerkette, explizite Optionen, belegte IDs |
 | `bash -n` / `shellcheck -S warning install/firmenradar.sh` | grün |
 | Live-Portal-Smoke-Test | `PortalClient.search("Deutsche Bahn")` → 14 Treffer, 10 Ergebnisseiten-Einträge, Historie korrekt geparst |
 | Playwright Desktop-E2E | Setup → Demo → Suche → Detail/Notiz → Beobachten → Watchlist → Auswertung → Verlauf → Einstellungen → Theme, 0 Console-/Page-Errors |
@@ -264,7 +264,7 @@ app/backend/tests/          pytest + HTML-Fixtures
 app/frontend/src/           React + ECharts (pages/, components/, charts.js, styles.css)
 deploy/firmenradar.service  systemd-Unit
 install/firmenradar.sh      Proxmox-Installer (One-Liner)
-harness/run.sh              Mock-Harness (215 Assertions)
+harness/run.sh              Mock-Harness (221 Assertions)
 ```
 
 Datenquelle & Inspiration für die Formular-Parameter: [bundesAPI/handelsregister](https://github.com/bundesAPI/handelsregister) (keine Lizenz dort erkennbar → Client eigenständig implementiert).
