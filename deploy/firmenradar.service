@@ -1,0 +1,32 @@
+[Unit]
+Description=FirmenRadar – Handelsregister-Recherche & Analyse
+Documentation=https://github.com/HatchetMan111/FirmenRadar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=firmenradar
+Group=firmenradar
+WorkingDirectory=/opt/firmenradar/backend
+EnvironmentFile=/opt/firmenradar/.env.runtime
+ExecStart=/opt/firmenradar/.venv/bin/uvicorn firmenradar.main:app --host 0.0.0.0 --port ${FR_PORT} --proxy-headers --no-server-header
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+
+# Härtung (Upstream-Empfehlung für unprivilegierte Dienste)
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/firmenradar
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,130 @@
+[
+ {
+  "value": "",
+  "label": "alle"
+ },
+ {
+  "value": "1",
+  "label": "Aktiengesellschaft"
+ },
+ {
+  "value": "40",
+  "label": "Anstalt öffentlichen Rechts"
+ },
+ {
+  "value": "46",
+  "label": "Bergrechtliche Gewerkschaft"
+ },
+ {
+  "value": "2",
+  "label": "eingetragene Genossenschaft"
+ },
+ {
+  "value": "3",
+  "label": "eingetragener Verein"
+ },
+ {
+  "value": "4",
+  "label": "Einzelkauffrau"
+ },
+ {
+  "value": "5",
+  "label": "Einzelkaufmann"
+ },
+ {
+  "value": "55",
+  "label": "Einzelkaufmann / Einzelkauffrau"
+ },
+ {
+  "value": "6",
+  "label": "Europäische Aktiengesellschaft (SE)"
+ },
+ {
+  "value": "49",
+  "label": "Europäische Genossenschaft (SCE)"
+ },
+ {
+  "value": "7",
+  "label": "Europäische wirtschaftliche Interessenvereinigung"
+ },
+ {
+  "value": "57",
+  "label": "Gesellschaft bürgerlichen Rechts"
+ },
+ {
+  "value": "8",
+  "label": "Gesellschaft mit beschränkter Haftung"
+ },
+ {
+  "value": "9",
+  "label": "HRA Juristische Person"
+ },
+ {
+  "value": "53",
+  "label": "HRA sonstige Rechtsformen"
+ },
+ {
+  "value": "10",
+  "label": "Kommanditgesellschaft"
+ },
+ {
+  "value": "11",
+  "label": "Kommanditgesellschaft auf Aktien"
+ },
+ {
+  "value": "48",
+  "label": "Körperschaft öffentlichen Rechts"
+ },
+ {
+  "value": "12",
+  "label": "Offene Handelsgesellschaft"
+ },
+ {
+  "value": "13",
+  "label": "Partnerschaft"
+ },
+ {
+  "value": "56",
+  "label": "Partnerschaftsgesellschaft"
+ },
+ {
+  "value": "14",
+  "label": "Rechtsform ausländischen Rechts GnR"
+ },
+ {
+  "value": "58",
+  "label": "Rechtsform ausländischen Rechts GsR"
+ },
+ {
+  "value": "15",
+  "label": "Rechtsform ausländischen Rechts HRA"
+ },
+ {
+  "value": "16",
+  "label": "Rechtsform ausländischen Rechts HRB"
+ },
+ {
+  "value": "17",
+  "label": "Rechtsform ausländischen Rechts PR"
+ },
+ {
+  "value": "18",
+  "label": "Seerechtliche Gesellschaft"
+ },
+ {
+  "value": "54",
+  "label": "Sonstige juristische Person"
+ },
+ {
+  "value": "52",
+  "label": "Stiftung öffentlichen Rechts"
+ },
+ {
+  "value": "51",
+  "label": "Stiftung privaten Rechts"
+ },
+ {
+  "value": "19",
+  "label": "Versicherungsverein auf Gegenseitigkeit"
+ }
+]
