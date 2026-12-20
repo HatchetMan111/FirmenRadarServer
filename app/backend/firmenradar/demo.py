@@ -58,6 +58,109 @@ _DEMO_CHANGES = [
     ("Rheinland Energie SE", "seat", "Düsseldorf", "Neuss"),
     ("Spree Digital GmbH", "history", "[]", '[{"name": "Spree Web Solutions GmbH", "seat": "Berlin"}, {"name": "Spree Digital GmbH", "seat": "Berlin"}]'),
     ("Ostsee Windpark GmbH & Co. KG", "documents", '["AD", "CD"]', '["AD", "CD", "HD"]'),
+    ("Spree Digital GmbH", "person_added", "", "Markus Weber (Geschäftsführung)"),
+    ("Elbtal Solar AG", "publication:kapital", "", "Kapitalerhöhung 2024: +2,0 Mio. EUR (Demo)"),
+]
+
+# Demo-Jahresabschlüsse (fiktiv, is_demo=1): (Jahr, Umsatz, EBIT, Jahresüberschuss, Eigenkapital,
+# Bilanzsumme, Umlaufvermögen, kurzfristige Verbindlichkeiten, Kasse, Mitarbeiter)
+_DEMO_FINANCIALS: dict[str, list[tuple]] = {
+    "Nordlicht Logistik GmbH": [
+        (2022, 18_500_000, 1_100_000, 750_000, 4_200_000, 11_000_000, 6_100_000, 4_100_000, 1_200_000, 64),
+        (2023, 20_100_000, 1_300_000, 900_000, 4_900_000, 12_500_000, 6_800_000, 4_400_000, 1_400_000, 70),
+        (2024, 22_400_000, 1_600_000, 1_100_000, 5_700_000, 13_800_000, 7_500_000, 4_700_000, 1_600_000, 78),
+    ],
+    "Elbtal Solar AG": [
+        (2022, 31_000_000, 3_400_000, 2_100_000, 13_500_000, 29_000_000, 17_000_000, 9_500_000, 4_800_000, 112),
+        (2023, 38_500_000, 4_600_000, 3_000_000, 16_200_000, 34_000_000, 20_500_000, 11_200_000, 6_100_000, 126),
+        (2024, 46_200_000, 6_100_000, 4_000_000, 19_500_000, 39_800_000, 24_000_000, 12_800_000, 7_400_000, 148),
+    ],
+    "Isarwerk Maschinenbau GmbH": [
+        (2023, 57_000_000, 1_900_000, 1_300_000, 31_000_000, 62_000_000, 24_000_000, 18_000_000, 5_200_000, 210),
+        (2024, 55_800_000, 1_650_000, 1_050_000, 32_200_000, 61_500_000, 23_100_000, 17_400_000, 4_600_000, 204),
+    ],
+    "Spree Digital GmbH": [
+        (2022, 4_800_000, 620_000, 430_000, 720_000, 4_100_000, 3_200_000, 2_600_000, 1_100_000, 32),
+        (2023, 6_400_000, 980_000, 690_000, 1_100_000, 5_200_000, 4_100_000, 3_100_000, 1_700_000, 41),
+        (2024, 8_900_000, 1_520_000, 1_050_000, 1_650_000, 6_400_000, 5_000_000, 3_700_000, 2_300_000, 55),
+    ],
+    "Franken Bau GmbH": [
+        (2022, 14_200_000, -420_000, -610_000, -380_000, 9_800_000, 6_100_000, 7_900_000, 420_000, 58),
+        (2023, 10_900_000, -1_250_000, -1_480_000, -1_860_000, 8_100_000, 4_400_000, 8_700_000, 180_000, 37),
+        (2024, 6_300_000, -1_900_000, -2_100_000, -3_960_000, 5_200_000, 2_100_000, 8_200_000, 90_000, 12),
+    ],
+    "Rheinland Energie SE": [
+        (2023, 128_000_000, 11_500_000, 7_400_000, 44_000_000, 118_000_000, 39_000_000, 31_000_000, 14_000_000, 310),
+        (2024, 136_500_000, 13_200_000, 8_800_000, 50_500_000, 125_000_000, 43_000_000, 32_500_000, 16_500_000, 326),
+    ],
+    "Main Finance GmbH": [
+        (2023, 7_400_000, 2_800_000, 2_100_000, 28_000_000, 39_000_000, 21_000_000, 6_500_000, 11_000_000, 14),
+        (2024, 8_100_000, 3_100_000, 2_350_000, 29_700_000, 42_500_000, 23_500_000, 7_100_000, 12_600_000, 16),
+    ],
+    "Leine Software GmbH": [
+        (2023, 3_900_000, 740_000, 510_000, 880_000, 2_900_000, 2_200_000, 1_700_000, 960_000, 24),
+        (2024, 5_300_000, 1_050_000, 740_000, 1_260_000, 3_800_000, 3_000_000, 2_100_000, 1_400_000, 31),
+    ],
+    "Weser Werft GmbH": [
+        (2023, 42_000_000, 890_000, -210_000, 6_100_000, 38_000_000, 19_000_000, 26_000_000, 1_800_000, 165),
+        (2024, 37_500_000, -320_000, -1_100_000, 4_900_000, 35_000_000, 16_500_000, 25_500_000, 1_100_000, 149),
+    ],
+    "Ostsee Windpark GmbH & Co. KG": [
+        (2023, 18_000_000, 2_100_000, 900_000, 2_100_000, 74_000_000, 8_200_000, 12_500_000, 2_400_000, 12),
+        (2024, 19_400_000, 2_300_000, 1_050_000, 2_450_000, 76_500_000, 8_900_000, 13_200_000, 2_800_000, 13),
+    ],
+    "Hanseatische Immobilien KG": [
+        (2023, 12_400_000, 2_600_000, 1_700_000, 22_000_000, 64_000_000, 9_000_000, 7_500_000, 2_100_000, 8),
+        (2024, 13_100_000, 2_750_000, 1_850_000, 23_600_000, 66_800_000, 9_600_000, 7_800_000, 2_500_000, 9),
+    ],
+    "Kölner Dom Design OHG": [
+        (2023, 2_400_000, 190_000, 120_000, 620_000, 1_900_000, 1_300_000, 1_050_000, 380_000, 14),
+        (2024, 2_650_000, 240_000, 160_000, 760_000, 2_050_000, 1_450_000, 1_100_000, 450_000, 15),
+    ],
+}
+
+# Demo-Netzwerk: (Quellfirma, Zielfirma oder None, externer Name, Typ, Anteil, seit, Notiz)
+_DEMO_RELATIONS: list[tuple] = [
+    ("Aurelia Beteiligungs GmbH", "Nordlicht Logistik GmbH", "", "subsidiary", 100.0, "2019", "Vollbeteiligung (Demo)"),
+    ("Aurelia Beteiligungs GmbH", "Spree Digital GmbH", "", "subsidiary", 75.0, "2021", "Mehrheitsbeteiligung (Demo)"),
+    ("Aurelia Beteiligungs GmbH", "Elbtal Solar AG", "", "subsidiary", 51.0, "2020", "Mehrheitsbeteiligung (Demo)"),
+    ("Aurelia Beteiligungs GmbH", "Rheinland Energie SE", "", "subsidiary", 30.0, "2018", "Sperrminorität (Demo)"),
+    ("Rheinland Energie SE", "Ostsee Windpark GmbH & Co. KG", "", "subsidiary", 60.0, "2022", "Projektgesellschaft (Demo)"),
+    ("Isarwerk Maschinenbau GmbH", "", "Süddeutsche Stahlwerke GmbH", "supplier", None, "2017", "Stahlzulieferer (Demo)"),
+    ("Isarwerk Maschinenbau GmbH", "Hanseatische Immobilien KG", "", "customer", None, "2020", "Werksimmobilie (Demo)"),
+    ("Weser Werft GmbH", "Isarwerk Maschinenbau GmbH", "", "supplier", None, "2019", "Komponenten (Demo)"),
+    ("Spree Digital GmbH", "Leine Software GmbH", "", "partner", None, "2023", "Entwicklungspartnerschaft (Demo)"),
+    ("Nordlicht Logistik GmbH", "Hanseatische Immobilien KG", "", "customer", None, "2021", "Lagerflächen (Demo)"),
+    ("Main Finance GmbH", "", "Hanseatische Factoring AG", "partner", None, "2022", "Finanzierungspartner (Demo)"),
+]
+
+# Demo-Schlüsselpersonen: (Firma, Name, Rolle, seit, bis, Notiz)
+_DEMO_PEOPLE: list[tuple] = [
+    ("Nordlicht Logistik GmbH", "Dr. Julia Hartmann", "Geschäftsführung", "2018", "", "Demo-Person"),
+    ("Rheinland Energie SE", "Dr. Julia Hartmann", "Aufsichtsrat", "2021", "", "Demo-Person"),
+    ("Spree Digital GmbH", "Markus Weber", "Geschäftsführung", "2021", "", "Demo-Person"),
+    ("Leine Software GmbH", "Markus Weber", "Gesellschafter", "2023", "", "Demo-Person"),
+    ("Isarwerk Maschinenbau GmbH", "Sabine Krüger", "Geschäftsführung", "2016", "", "Demo-Person"),
+    ("Elbtal Solar AG", "Sabine Krüger", "Aufsichtsrat", "2022", "", "Demo-Person"),
+    ("Elbtal Solar AG", "Anna Lindner", "Geschäftsführung", "2019", "", "Demo-Person"),
+    ("Hanseatische Immobilien KG", "Anna Lindner", "Prokuristin", "2023", "", "Demo-Person"),
+    ("Aurelia Beteiligungs GmbH", "Thomas Becker", "Gesellschafter", "2015", "", "Demo-Person"),
+    ("Main Finance GmbH", "Thomas Becker", "Geschäftsführung", "2015", "", "Demo-Person"),
+    ("Franken Bau GmbH", "Frank Schulz", "Geschäftsführung", "2014", "2024", "Demo-Person"),
+    ("Weser Werft GmbH", "Frank Schulz", "Aufsichtsrat", "2020", "", "Demo-Person"),
+]
+
+# Demo-Publikationen: (Firma, Datum, Kategorie, Titel, Quelle, URL, Zusammenfassung)
+_DEMO_PUBLICATIONS: list[tuple] = [
+    ("Nordlicht Logistik GmbH", "2025-04-15", "jahresabschluss", "Jahresabschluss 2024 (Demo)", "Bundesanzeiger (Demo)", "", "Umsatz +11 %, Marge 7,1 %."),
+    ("Nordlicht Logistik GmbH", "2025-06-02", "news", "Nordlicht Logistik erweitert Flotte (Demo)", "Demo-News", "", "Fiktive Meldung für Demo-Zwecke."),
+    ("Elbtal Solar AG", "2025-05-20", "kapital", "Kapitalerhöhung 2024: +2,0 Mio. EUR (Demo)", "Handelsregister (Demo)", "", "Fiktive Kapitalmaßnahme für Demo-Zwecke."),
+    ("Elbtal Solar AG", "2025-03-10", "jahresabschluss", "Jahresabschluss 2024 (Demo)", "Bundesanzeiger (Demo)", "", "Umsatz +20 %, EBIT-Marge 13,2 %."),
+    ("Spree Digital GmbH", "2025-02-18", "management", "Markus Weber wird Geschäftsführer (Demo)", "Handelsregister (Demo)", "", "Fiktive Personalie für Demo-Zwecke."),
+    ("Franken Bau GmbH", "2024-11-05", "bekanntmachung", "Löschung wegen Vermögenslosigkeit (Demo)", "Handelsregister (Demo)", "", "Fiktive Bekanntmachung für Demo-Zwecke."),
+    ("Rheinland Energie SE", "2025-05-30", "jahresabschluss", "Jahresabschluss 2024 (Demo)", "Bundesanzeiger (Demo)", "", "Umsatz 136,5 Mio. EUR, EK-Quote 40,4 %."),
+    ("Weser Werft GmbH", "2025-04-28", "bekanntmachung", "Jahresabschluss 2024 mit Verlust (Demo)", "Bundesanzeiger (Demo)", "", "Fiktiver Abschluss für Demo-Zwecke."),
+    ("Main Finance GmbH", "2025-05-12", "jahresabschluss", "Jahresabschluss 2024 (Demo)", "Bundesanzeiger (Demo)", "", "Beteiligungserträge stabil."),
 ]
 
 
@@ -85,6 +188,12 @@ def _demo_rows() -> list[dict]:
 def clear_demo() -> None:
     with db.db() as conn:
         demo_ids = "SELECT id FROM companies WHERE is_demo = 1"
+        conn.execute(f"DELETE FROM insights WHERE company_id IN ({demo_ids})")
+        conn.execute(f"DELETE FROM company_analyses WHERE company_id IN ({demo_ids})")
+        conn.execute(f"DELETE FROM publications WHERE company_id IN ({demo_ids})")
+        conn.execute(f"DELETE FROM financial_statements WHERE company_id IN ({demo_ids})")
+        conn.execute(f"DELETE FROM company_relations WHERE company_id IN ({demo_ids}) OR related_company_id IN ({demo_ids})")
+        conn.execute(f"DELETE FROM company_people WHERE company_id IN ({demo_ids})")
         conn.execute(f"DELETE FROM changes WHERE company_id IN ({demo_ids})")
         conn.execute(f"DELETE FROM notes WHERE company_id IN ({demo_ids})")
         conn.execute(f"DELETE FROM watchlist WHERE company_id IN ({demo_ids})")
@@ -169,5 +278,70 @@ def seed_demo() -> dict:
             if field == "status" and name == "Franken Bau GmbH":
                 conn.execute("UPDATE companies SET status = ? WHERE id = ?", (new, cid))
 
+        # Demo-Finanzdaten (is_demo=1)
+        fin_cols = (
+            "company_id", "year", "revenue", "ebit", "net_income", "equity", "total_assets",
+            "current_assets", "current_liabilities", "cash", "employees", "source", "source_url",
+            "notes", "is_demo", "created_at", "updated_at",
+        )
+        for name, statements in _DEMO_FINANCIALS.items():
+            cid = ids.get(name)
+            if not cid:
+                continue
+            for (year, revenue, ebit, net_income, equity, total_assets, current_assets,
+                 current_liabilities, cash, employees) in statements:
+                conn.execute(
+                    f"INSERT INTO financial_statements({', '.join(fin_cols)}) VALUES ({', '.join('?' for _ in fin_cols)})",
+                    (
+                        cid, year, revenue, ebit, net_income, equity, total_assets, current_assets,
+                        current_liabilities, cash, employees, "Demo-Jahresabschluss (fiktiv)", "",
+                        "Demo-Daten – keine echten Bilanzzahlen", 1, now, now,
+                    ),
+                )
+
+        # Demo-Netzwerk
+        for src, target, ext_name, rel_type, share, since, notes in _DEMO_RELATIONS:
+            cid = ids.get(src)
+            if not cid:
+                continue
+            target_id = ids.get(target) if target else None
+            related_name = target if target_id else ext_name
+            conn.execute(
+                """INSERT INTO company_relations(company_id, related_company_id, related_name, relation_type,
+                   share_percent, since, notes, is_demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+                (cid, target_id, related_name, rel_type, share, since, notes, now),
+            )
+        for company_name, person_name, role, since, until, notes in _DEMO_PEOPLE:
+            cid = ids.get(company_name)
+            if not cid:
+                continue
+            conn.execute(
+                """INSERT INTO company_people(company_id, name, role, since, until, notes, is_demo, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 1, ?)""",
+                (cid, person_name, role, since, until, notes, now),
+            )
+        for company_name, pub_date, category, title, source, url, summary in _DEMO_PUBLICATIONS:
+            cid = ids.get(company_name)
+            if not cid:
+                continue
+            conn.execute(
+                """INSERT INTO publications(company_id, pub_date, category, title, source, url, summary, is_demo, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)""",
+                (cid, pub_date, category, title, source, url, summary, now),
+            )
+
         db.set_setting(conn, "demo_seeded", "1")
-    return {"seeded": True, "companies": len(rows)}
+    # Insights aus den Demo-Daten erzeugen (u. a. Finanz-Risikosignale)
+    try:
+        from . import service
+        service.generate_all_insights()
+    except Exception:
+        pass
+    return {
+        "seeded": True,
+        "companies": len(rows),
+        "financial_statements": sum(len(v) for v in _DEMO_FINANCIALS.values()),
+        "relations": len(_DEMO_RELATIONS),
+        "people": len(_DEMO_PEOPLE),
+        "publications": len(_DEMO_PUBLICATIONS),
+    }

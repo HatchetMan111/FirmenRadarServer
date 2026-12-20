@@ -11,6 +11,7 @@ import {
   Info,
   Check,
   ExternalLink,
+  BrainCircuit,
 } from 'lucide-react'
 import { api } from '../api'
 import { Badge, Card, ErrorBanner, Skeleton, Spinner } from '../components/ui'
@@ -23,6 +24,8 @@ export default function Settings({ toast, refreshMeta }) {
   const [error, setError] = useState('')
   const [form, setForm] = useState({ quota_per_hour: 20, cache_ttl_hours: 24, watch_interval_hours: 24 })
   const [saving, setSaving] = useState(false)
+  const [llmForm, setLlmForm] = useState({ base_url: '', model: '', api_key: '' })
+  const [llmSaving, setLlmSaving] = useState(false)
   const [demoBusy, setDemoBusy] = useState(false)
   const [pw, setPw] = useState({ current_password: '', new_password: '', confirm: '' })
   const [pwSaving, setPwSaving] = useState(false)
@@ -37,6 +40,11 @@ export default function Settings({ toast, refreshMeta }) {
         quota_per_hour: s.quota_per_hour,
         cache_ttl_hours: s.cache_ttl_hours,
         watch_interval_hours: s.watch_interval_hours,
+      })
+      setLlmForm({
+        base_url: s.llm?.base_url || '',
+        model: s.llm?.model || '',
+        api_key: '',
       })
     } catch (err) {
       setError(err.message)
@@ -72,11 +80,47 @@ export default function Settings({ toast, refreshMeta }) {
     }
   }
 
+  const saveLlm = async (e) => {
+    e.preventDefault()
+    setLlmSaving(true)
+    try {
+      const payload = {
+        llm_base_url: llmForm.base_url.trim(),
+        llm_model: llmForm.model.trim(),
+      }
+      if (llmForm.api_key.trim()) payload.llm_api_key = llmForm.api_key.trim()
+      const updated = await api('/api/settings', { method: 'PATCH', body: JSON.stringify(payload) })
+      setSettings(updated)
+      setLlmForm({ base_url: updated.llm?.base_url || '', model: updated.llm?.model || '', api_key: '' })
+      toast('KI-Konfiguration gespeichert', 'success')
+      refreshMeta?.()
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setLlmSaving(false)
+    }
+  }
+
+  const clearLlmKey = async () => {
+    if (!window.confirm('Gespeicherten API-Key entfernen?')) return
+    setLlmSaving(true)
+    try {
+      const updated = await api('/api/settings', { method: 'PATCH', body: JSON.stringify({ clear_llm_api_key: true }) })
+      setSettings(updated)
+      toast('API-Key entfernt', 'info')
+      refreshMeta?.()
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setLlmSaving(false)
+    }
+  }
+
   const seedDemo = async () => {
     setDemoBusy(true)
     try {
       const res = await api('/api/demo/seed', { method: 'POST' })
-      toast(`${res.companies} Demo-Unternehmen geladen`, 'success')
+      toast(`${res.companies} Demo-Unternehmen, ${res.financial_statements} Jahresabschlüsse und Netzwerk-Daten geladen`, 'success')
       await load()
       refreshMeta?.()
     } catch (err) {
@@ -216,12 +260,81 @@ export default function Settings({ toast, refreshMeta }) {
 
         <Card>
           <div className="settings-head">
+            <span className="kpi-icon violet">
+              <BrainCircuit size={18} />
+            </span>
+            <div>
+              <h3>KI-Assistent (optional)</h3>
+              <p className="muted small">
+                OpenAI-kompatibler Chat-Endpunkt für Deep-Dive-Analysen (z. B. lokales Ollama, OpenRouter oder OpenAI).
+              </p>
+            </div>
+          </div>
+          <div className="llm-status-row">
+            <Badge tone={settings?.llm?.configured ? 'green' : 'neutral'}>
+              {settings?.llm?.configured ? 'KI aktiv' : 'Regelbasiert (kein LLM)'}
+            </Badge>
+            {settings?.llm?.has_api_key && <span className="muted small">API-Key hinterlegt ({settings.llm.api_key_masked})</span>}
+          </div>
+          <form onSubmit={saveLlm} className="settings-form">
+            <div className="field">
+              <label htmlFor="s-llm-url">Base-URL</label>
+              <input
+                id="s-llm-url"
+                className="input"
+                placeholder="z. B. http://127.0.0.1:11434/v1"
+                value={llmForm.base_url}
+                onChange={(e) => setLlmForm((f) => ({ ...f, base_url: e.target.value }))}
+              />
+              <span className="field-hint">Der Aufruf geht an <code>{'{base-url}'}/chat/completions</code>. Leer lassen = deaktiviert.</span>
+            </div>
+            <div className="field">
+              <label htmlFor="s-llm-model">Modell</label>
+              <input
+                id="s-llm-model"
+                className="input"
+                placeholder="z. B. qwen2.5:7b oder gpt-4o-mini"
+                value={llmForm.model}
+                onChange={(e) => setLlmForm((f) => ({ ...f, model: e.target.value }))}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="s-llm-key">API-Key (optional)</label>
+              <input
+                id="s-llm-key"
+                className="input"
+                type="password"
+                autoComplete="off"
+                placeholder={settings?.llm?.has_api_key ? '•••••••• (leer lassen zum Behalten)' : 'Leer bei lokalem Ollama'}
+                value={llmForm.api_key}
+                onChange={(e) => setLlmForm((f) => ({ ...f, api_key: e.target.value }))}
+              />
+              <span className="field-hint">
+                Wird lokal in der Datenbank gespeichert und über die API nur maskiert zurückgegeben. Ohne erreichbares LLM
+                fällt der Deep Dive automatisch auf die regelbasierte Analyse zurück.
+              </span>
+            </div>
+            <div className="page-actions">
+              <button type="submit" className="btn btn-primary" disabled={llmSaving}>
+                {llmSaving ? <Spinner /> : <Check size={16} />} KI-Einstellungen speichern
+              </button>
+              {settings?.llm?.has_api_key && (
+                <button type="button" className="btn btn-ghost" onClick={clearLlmKey} disabled={llmSaving}>
+                  API-Key entfernen
+                </button>
+              )}
+            </div>
+          </form>
+        </Card>
+
+        <Card>
+          <div className="settings-head">
             <span className="kpi-icon amber">
               <Database size={18} />
             </span>
             <div>
               <h3>Demo-Daten</h3>
-              <p className="muted small">Beispieldaten zum Ausprobieren von Dashboard &amp; Diagrammen.</p>
+              <p className="muted small">Beispieldaten zum Ausprobieren von Dashboard, Finanzen, Netzwerk &amp; Insight Agent.</p>
             </div>
           </div>
           {settings?.demo_seeded ? (
@@ -237,8 +350,8 @@ export default function Settings({ toast, refreshMeta }) {
           ) : (
             <>
               <p className="settings-text">
-                Lädt 36 fiktive Unternehmen, 30 Tage Suchaktivität, eine Beispiel-Watchlist und Änderungen – ohne
-                Portal-Abruf.
+                Lädt 36 fiktive Unternehmen, 28 Jahresabschlüsse, ein Beispiel-Netzwerk mit Beteiligungen und Schlüsselpersonen,
+                Publikationen, 30 Tage Suchaktivität, Watchlist, Änderungen und Insight-Hinweise – ohne Portal-Abruf.
               </p>
               <button type="button" className="btn btn-secondary" onClick={seedDemo} disabled={demoBusy}>
                 {demoBusy ? <Spinner /> : <Database size={16} />} Demo-Daten laden

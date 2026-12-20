@@ -122,6 +122,106 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS financial_statements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id INTEGER NOT NULL,
+    year INTEGER NOT NULL,
+    revenue REAL,
+    ebit REAL,
+    ebitda REAL,
+    net_income REAL,
+    equity REAL,
+    total_assets REAL,
+    current_assets REAL,
+    current_liabilities REAL,
+    cash REAL,
+    receivables REAL,
+    inventory REAL,
+    employees INTEGER,
+    source TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(company_id, year),
+    FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_financials_company ON financial_statements(company_id, year DESC);
+
+CREATE TABLE IF NOT EXISTS company_relations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id INTEGER NOT NULL,
+    related_company_id INTEGER,
+    related_name TEXT NOT NULL DEFAULT '',
+    relation_type TEXT NOT NULL DEFAULT 'other',
+    share_percent REAL,
+    since TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+    FOREIGN KEY (related_company_id) REFERENCES companies(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_relations_company ON company_relations(company_id);
+CREATE INDEX IF NOT EXISTS idx_relations_related ON company_relations(related_company_id);
+
+CREATE TABLE IF NOT EXISTS company_people (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'Geschäftsführung',
+    since TEXT NOT NULL DEFAULT '',
+    until TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_people_company ON company_people(company_id);
+CREATE INDEX IF NOT EXISTS idx_people_name ON company_people(name);
+
+CREATE TABLE IF NOT EXISTS publications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id INTEGER NOT NULL,
+    pub_date TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'sonstiges',
+    title TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    is_demo INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_publications_company ON publications(company_id, pub_date DESC);
+
+CREATE TABLE IF NOT EXISTS company_analyses (
+    company_id INTEGER PRIMARY KEY,
+    generated_at TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'rules',
+    model TEXT NOT NULL DEFAULT '',
+    input_hash TEXT NOT NULL DEFAULT '',
+    content_json TEXT NOT NULL DEFAULT '{}',
+    FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS insights (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id INTEGER,
+    category TEXT NOT NULL DEFAULT 'monitoring',
+    severity TEXT NOT NULL DEFAULT 'info',
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'agent',
+    dedupe_key TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    read_at TEXT,
+    FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_insights_created ON insights(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_insights_company ON insights(company_id);
 """
 
 
@@ -164,6 +264,9 @@ def init_db(db_path: str | Path | None = None) -> None:
             "cache_ttl_hours": str(config.DEFAULT_CACHE_TTL_HOURS),
             "watch_interval_hours": str(config.DEFAULT_WATCH_INTERVAL_HOURS),
             "demo_seeded": "0",
+            "llm_base_url": "",
+            "llm_model": "",
+            "llm_api_key": "",
         }
         for key, value in defaults.items():
             conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?, ?)", (key, value))

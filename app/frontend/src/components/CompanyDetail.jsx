@@ -15,12 +15,13 @@ import {
   Check,
   Clock,
   Hash,
+  ArrowUpRight,
 } from 'lucide-react'
 import { api } from '../api'
 import { Badge, ErrorBanner, Skeleton, Spinner } from './ui'
 import { FIELD_LABELS, fmtDateTime, formatChangeValue, statusTone } from '../format'
 
-export default function CompanyDetail({ companyId, onClose, onChange, toast }) {
+export default function CompanyDetail({ companyId, onClose, onChange, toast, onOpenProfile }) {
   const [detail, setDetail] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -166,6 +167,11 @@ export default function CompanyDetail({ companyId, onClose, onChange, toast }) {
                   {watchBusy ? <Spinner /> : detail.watched ? <EyeOff size={16} /> : <Eye size={16} />}
                   {detail.watched ? 'Nicht mehr beobachten' : 'Beobachten'}
                 </button>
+                {onOpenProfile && (
+                  <button type="button" className="btn btn-secondary" onClick={onOpenProfile}>
+                    <ArrowUpRight size={16} /> Profil &amp; Analyse
+                  </button>
+                )}
                 <a
                   className="btn btn-ghost"
                   href={detail.source_url || 'https://www.handelsregister.de/'}

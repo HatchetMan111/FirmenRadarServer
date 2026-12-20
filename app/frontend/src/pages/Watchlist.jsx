@@ -18,7 +18,7 @@ import { Badge, Card, EmptyState, ErrorBanner, Skeleton, Spinner } from '../comp
 import CompanyDetail from '../components/CompanyDetail'
 import { FIELD_LABELS, fmtDateTime, fmtRelative, formatChangeValue, statusTone } from '../format'
 
-export default function Watchlist({ meta, refreshMeta, navigate, toast }) {
+export default function Watchlist({ meta, refreshMeta, navigate, toast, openCompany }) {
   const [items, setItems] = useState([])
   const [changes, setChanges] = useState([])
   const [loading, setLoading] = useState(true)
@@ -292,6 +292,11 @@ export default function Watchlist({ meta, refreshMeta, navigate, toast }) {
             refreshMeta?.()
           }}
           toast={toast}
+          onOpenProfile={() => {
+            const id = detailId
+            setDetailId(null)
+            openCompany?.(id)
+          }}
         />
       )}
     </div>

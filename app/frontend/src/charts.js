@@ -182,3 +182,211 @@ export function gaugeOption(quota, dark) {
     ],
   }
 }
+
+const QUADRANT_COLORS = {
+  favorites: '#34d399',
+  profit_pearls: '#38bdf8',
+  substance: '#a78bfa',
+  critical: '#fb7185',
+}
+
+const QUADRANT_AREA_COLORS = {
+  favorites: 'rgba(52,211,153,0.075)',
+  profit_pearls: 'rgba(56,189,248,0.075)',
+  substance: 'rgba(167,139,250,0.075)',
+  critical: 'rgba(251,113,133,0.075)',
+}
+
+function quadrantKeyOf(x, y, thresholds) {
+  const ex = thresholds?.equity ?? 30
+  const my = thresholds?.margin ?? 5
+  if (x >= ex && y >= my) return 'favorites'
+  if (x < ex && y >= my) return 'profit_pearls'
+  if (x >= ex && y < my) return 'substance'
+  return 'critical'
+}
+
+export function quadrantOption(points, thresholds = { equity: 30, margin: 5 }, dark = true) {
+  const thX = thresholds?.equity ?? 30
+  const thY = thresholds?.margin ?? 5
+  const list = (points || []).filter((p) => p && p.x !== null && p.x !== undefined && p.y !== null && p.y !== undefined)
+  const xs = [thX, 0, ...list.map((p) => Number(p.x))]
+  const ys = [thY, 0, ...list.map((p) => Number(p.y))]
+  const minRawX = Math.min(...xs)
+  const maxRawX = Math.max(...xs)
+  const minRawY = Math.min(...ys)
+  const maxRawY = Math.max(...ys)
+  const padX = Math.max(8, (maxRawX - minRawX) * 0.12)
+  const padY = Math.max(4, (maxRawY - minRawY) * 0.15)
+  const minX = Math.floor(minRawX - padX)
+  const maxX = Math.ceil(maxRawX + padX)
+  const minY = Math.floor(minRawY - padY)
+  const maxY = Math.ceil(maxRawY + padY)
+
+  const area = (x0, y0, x1, y1, color) => [
+    { xAxis: x0, yAxis: y0, itemStyle: { color } },
+    { xAxis: x1, yAxis: y1 },
+  ]
+
+  const seriesData = list.map((p) => {
+    const key = p.quadrant || quadrantKeyOf(Number(p.x), Number(p.y), thresholds)
+    return {
+      name: p.name || 'Unternehmen',
+      value: [Number(p.x), Number(p.y)],
+      year: p.year,
+      companyId: p.companyId,
+      label: p.label || p.name,
+      symbolSize: p.highlight ? 18 : 12,
+      itemStyle: {
+        color: QUADRANT_COLORS[key] || '#38bdf8',
+        borderColor: dark ? '#0b1324' : '#ffffff',
+        borderWidth: p.highlight ? 3 : 1.5,
+        shadowBlur: p.highlight ? 12 : 0,
+        shadowColor: QUADRANT_COLORS[key] || '#38bdf8',
+      },
+    }
+  })
+
+  return {
+    animationDuration: 450,
+    grid: { left: 10, right: 24, top: 42, bottom: 10, containLabel: true },
+    tooltip: {
+      ...tooltip(dark),
+      trigger: 'item',
+      formatter: (p) => {
+        if (!p.data || !p.data.value) return ''
+        const [x, y] = p.data.value
+        const q = quadrantKeyOf(x, y, thresholds)
+        const labels = { favorites: 'Solide Favoriten', profit_pearls: 'Ertragsperlen', substance: 'Substanzstark', critical: 'Kritisch prüfen' }
+        return `<div style="min-width:170px"><b>${p.name}</b>${p.data.year ? `<div style="opacity:.75">Jahr ${p.data.year}</div>` : ''}<div style="margin-top:4px">Eigenkapitalquote: <b>${x.toFixed(1)} %</b></div><div>Marge: <b>${y.toFixed(1)} %</b></div><div style="margin-top:4px;color:${QUADRANT_COLORS[q]}">${labels[q]}</div></div>`
+      },
+    },
+    xAxis: {
+      type: 'value',
+      min: minX,
+      max: maxX,
+      name: 'Eigenkapitalquote (%)',
+      nameLocation: 'middle',
+      nameGap: 26,
+      nameTextStyle: { color: axisColor(dark), fontSize: 11 },
+      splitLine: { lineStyle: { color: gridColor(dark) } },
+      axisLabel: { color: axisColor(dark), fontSize: 10, formatter: (v) => `${v}%` },
+    },
+    yAxis: {
+      type: 'value',
+      min: minY,
+      max: maxY,
+      name: 'Marge (%)',
+      nameTextStyle: { color: axisColor(dark), fontSize: 11 },
+      splitLine: { lineStyle: { color: gridColor(dark) } },
+      axisLabel: { color: axisColor(dark), fontSize: 10, formatter: (v) => `${v}%` },
+    },
+    series: [
+      {
+        type: 'scatter',
+        data: seriesData,
+        label: {
+          show: true,
+          position: 'top',
+          color: axisColor(dark),
+          fontSize: 10,
+          formatter: (p) => (p.data && p.data.label ? String(p.data.label).slice(0, 24) : ''),
+        },
+        emphasis: { scale: 1.2, label: { show: true, fontWeight: 'bold' } },
+        markArea: {
+          silent: true,
+          label: { show: false },
+          data: [
+            area(thX, thY, maxX, maxY, QUADRANT_AREA_COLORS.favorites),
+            area(minX, thY, thX, maxY, QUADRANT_AREA_COLORS.profit_pearls),
+            area(thX, minY, maxX, thY, QUADRANT_AREA_COLORS.substance),
+            area(minX, minY, thX, thY, QUADRANT_AREA_COLORS.critical),
+          ],
+        },
+        markLine: {
+          silent: true,
+          symbol: 'none',
+          animation: false,
+          lineStyle: { color: dark ? 'rgba(148,163,184,0.55)' : 'rgba(71,85,105,0.5)', type: 'dashed', width: 1 },
+          label: { show: false },
+          data: [{ xAxis: thX }, { yAxis: thY }],
+        },
+      },
+    ],
+  }
+}
+
+export function networkOption(graph, dark = true) {
+  const nodes = (graph?.nodes || []).map((n) => ({
+    id: n.id,
+    name: n.label || n.name || n.id,
+    symbolSize: n.symbolSize || (n.kind === 'company' ? 48 : 34),
+    category: n.category ?? (n.kind === 'company' ? 0 : n.kind === 'person' ? 1 : 2),
+    kind: n.kind,
+    companyId: n.company_id,
+    itemStyle: {
+      color: n.kind === 'company' ? '#38bdf8' : n.kind === 'person' ? '#a78bfa' : '#f59e0b',
+      borderColor: dark ? '#0b1324' : '#ffffff',
+      borderWidth: 2,
+      shadowBlur: n.id === `c:${graph?.focus_company_id}` ? 14 : 0,
+      shadowColor: '#38bdf8',
+    },
+    label: {
+      show: true,
+      position: 'bottom',
+      color: axisColor(dark),
+      fontSize: 10,
+      formatter: (p) => {
+        const name = String(p.name || '')
+        return name.length > 24 ? `${name.slice(0, 23)}…` : name
+      },
+    },
+  }))
+  const links = (graph?.edges || []).map((e) => ({
+    source: e.source,
+    target: e.target,
+    value: e.label || '',
+    kind: e.kind,
+    lineStyle: {
+      color: e.kind === 'person' ? 'rgba(167,139,250,0.55)' : dark ? 'rgba(148,163,184,0.42)' : 'rgba(71,85,105,0.35)',
+      width: e.kind === 'relation' ? 1.8 : 1.2,
+      curveness: 0.08,
+    },
+    label: {
+      show: false,
+      formatter: e.label || '',
+      color: axisColor(dark),
+      fontSize: 9,
+    },
+  }))
+  return {
+    animationDuration: 500,
+    tooltip: {
+      ...tooltip(dark),
+      trigger: 'item',
+      formatter: (p) => {
+        if (p.dataType === 'edge') return `${p.data?.value || 'Verbindung'}`
+        const kind = p.data?.kind === 'company' ? 'Unternehmen' : p.data?.kind === 'person' ? 'Schlüsselperson' : 'Externe Organisation'
+        return `<b>${p.name}</b><br/><span style="opacity:.75">${kind}</span>`
+      },
+    },
+    series: [
+      {
+        type: 'graph',
+        layout: 'force',
+        roam: true,
+        draggable: true,
+        focusNodeAdjacency: true,
+        categories: graph?.categories || [{ name: 'Unternehmen' }, { name: 'Personen' }, { name: 'Externe' }],
+        data: nodes,
+        links,
+        force: { repulsion: 360, edgeLength: [70, 170], gravity: 0.1 },
+        edgeSymbol: ['none', 'none'],
+        edgeLabel: { show: false },
+        lineStyle: { opacity: 0.85, curveness: 0.08 },
+        emphasis: { focus: 'adjacency', lineStyle: { width: 2.5 }, label: { show: true } },
+        labelLayout: { hideOverlap: true },
+      },
+    ],
+  }
+}

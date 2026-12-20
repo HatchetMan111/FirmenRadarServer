@@ -89,3 +89,53 @@ export function statusTone(status) {
   if (s.includes('insolvenz')) return 'amber'
   return 'neutral'
 }
+
+export function fmtMoney(value, compact = true) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '–'
+  const n = Number(value)
+  const abs = Math.abs(n)
+  if (compact && abs >= 1_000_000_000) return `${(n / 1_000_000_000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Mrd. €`
+  if (compact && abs >= 1_000_000) return `${(n / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Mio. €`
+  if (compact && abs >= 10_000) return `${(n / 1_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Tsd. €`
+  return `${n.toLocaleString('de-DE', { maximumFractionDigits: 0 })} €`
+}
+
+export function fmtPercent(value, digits = 1) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '–'
+  return `${Number(value).toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits })} %`
+}
+
+export function fmtNumber(value, digits = 0) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '–'
+  return Number(value).toLocaleString('de-DE', { maximumFractionDigits: digits })
+}
+
+export function riskTone(level) {
+  if (level === 'high') return 'red'
+  if (level === 'medium') return 'amber'
+  if (level === 'low') return 'green'
+  return 'neutral'
+}
+
+export const RISK_LABELS = { high: 'Erhöht', medium: 'Mittel', low: 'Gering', unknown: 'Offen' }
+
+export const QUADRANT_LABELS = {
+  favorites: 'Solide Favoriten',
+  profit_pearls: 'Ertragsperlen',
+  substance: 'Substanzstark',
+  critical: 'Kritisch prüfen',
+}
+
+export function quadrantFor(x, y, thresholds = { equity: 30, margin: 5 }) {
+  if (x === null || x === undefined || y === null || y === undefined) return null
+  const strongEquity = x >= (thresholds.equity ?? 30)
+  const strongMargin = y >= (thresholds.margin ?? 5)
+  if (strongEquity && strongMargin) return 'favorites'
+  if (!strongEquity && strongMargin) return 'profit_pearls'
+  if (strongEquity && !strongMargin) return 'substance'
+  return 'critical'
+}
+
+export const QUADRANT_TONES = { favorites: 'green', profit_pearls: 'blue', substance: 'violet', critical: 'red' }
+
+export const INSIGHT_SEVERITY_TONES = { critical: 'red', warning: 'amber', info: 'blue', positive: 'green' }

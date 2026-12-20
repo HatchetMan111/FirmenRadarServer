@@ -2,15 +2,16 @@
 
 **Handelsregister-Recherche & Firmenanalyse als One-Click-LXC für Proxmox VE.**
 
-FirmenRadar durchsucht das gemeinsame Registerportal der Länder ([handelsregister.de](https://www.handelsregister.de/)) nach Firmennamen und Schlagwörtern, zeigt Treffer mit Registergericht, Registernummer, Status, Dokumenten und Historie und speichert alles lokal in SQLite. Beobachtete Firmen werden automatisch auf Änderungen geprüft – und aus den gesammelten Daten entstehen interaktive Diagramme (ECharts) zu Bundesländern, Registergerichten, Registerarten, Rechtsformen, Status und Verlauf.
+FirmenRadar durchsucht das gemeinsame Registerportal der Länder ([handelsregister.de](https://www.handelsregister.de/)) nach Firmennamen und Schlagwörtern und baut daraus ein vollständiges Firmen-Cockpit im Stil moderner Unternehmensdatenbanken: Firmenprofil mit Historie und Chronik, Finanzen mit Kennzahlen und Quadranten-Matrix, Deep-Dive-Analyse (regelbasiert + optional KI), Netzwerk mit Beteiligungen, Schlüsselpersonen und Verbindungspfaden, Insight Agent für automatisches Monitoring, Publikationen/News sowie Smart- und Lookalike-Suche. Alles läuft lokal in einem unprivilegierten LXC mit SQLite; die Daten bleiben bei Updates erhalten.
 
 | | |
 |---|---|
 | **Container** | Debian 13 (Fallback 12), unprivileged, 2 vCPU · 2048 MB RAM · 8 GB Disk (Default) |
 | **Dienst** | FastAPI + uvicorn als systemd-Service `firmenradar`, Web-UI/API auf Port **8790** |
 | **Frontend** | React 18 + Vite + ECharts, wird beim Install im Container gebaut und von FastAPI ausgeliefert |
+| **App-Version** | **2.0.0** – Firmenprofil, Finanzen, Deep Dive, Netzwerk, Insight Agent, Publikationen/News, Smart-Suche |
 | **Daten** | SQLite unter `/var/lib/firmenradar/firmenradar.db` (bleibt bei `--update` erhalten) |
-| **Datenquelle** | [bundesAPI/handelsregister](https://github.com/bundesAPI/handelsregister)-Dokumentation des POST-Formulars; eigener Parser für das JSF-Portal |
+| **Datenquelle** | [bundesAPI/handelsregister](https://github.com/bundesAPI/handelsregister)-Dokumentation des POST-Formulars; eigener Parser für das JSF-Portal; Finanz-/Netzwerk-/Publikationsdaten lokal gepflegt |
 | **Kontingent** | Eingebaute Drosselung + Cache: 20 Live-Suchen/h (≈ 60 HTTP-Anfragen, Portal-Limit: max. 60 Abrufe/h) |
 | **Modi** | Install / `--update` / `--status` / `--uninstall` / `--debug` / `--non-interactive` |
 
@@ -64,12 +65,19 @@ Am Ende zeigt der Installer **URL**, Root-Passwort und die nächsten Schritte. B
 ## Funktionen
 
 - **Firmensuche im Registerportal**: Schlagwortsuche (alle Wörter / mindestens eins / exakter Firmenname), ähnlich lautende Schlagwörter (Kölner Phonetik), gelöschte Formen, Filter nach Bundesland, Registerart (HRA/HRB/GnR/PR/VR/GsR), Registergericht, Registernummer, Rechtsform, PLZ, Ort und Straße.
-- **Treffer & Firmenprofil**: Registergericht, Registernummer, Sitz, Status, Dokumentarten (AD, CD, HD …), Historie (frühere Namen/Sitze), Notizen und Tags.
-- **Beobachtungsliste**: Firmen dauerhaft beobachten; automatischer Abgleich im Hintergrund (Standard: alle 24 h, quota-schonend); Änderungserkennung für Status, Name, Sitz, Historie, Dokumente & Co. mit Änderungsprotokoll.
+- **Smart-Suche (natürliche Sprache)**: Deutsche Freitextbeschreibungen wie „Logistikfirmen in Bayern mit HRB“ werden regelbasiert in Suchbegriff + Filter übersetzt (Bundesland, Registerart, Rechtsform, Ort, Modus) – mit nachvollziehbarer Erklärung der erkannten Filter.
+- **Lookalike-Suche**: Ähnliche Unternehmen aus dem lokalen Bestand nach Namensbestandteilen, Rechtsform, Registerart und Region; direkt als vorbelegte Portalsuche startbar.
+- **Firmenprofil**: Vollständige Profilseite pro Firma mit Stammdaten, Registerhistorie, Dokumentarten, Notizen/Tags, Lookalikes, Änderungen, Verlinkung zu Handelsregister/Bundesanzeiger/Unternehmensregister und einer zusammengeführten **Firmenchronik** (Historie, Änderungen, Finanzjahre, Publikationen, Personen, Beziehungen).
+- **Finanzen & Bilanzen**: Jahresabschlüsse manuell oder per CSV/JSON-Import erfassen (Umsatz, EBIT, Jahresüberschuss, Eigenkapital, Bilanzsumme, Umlaufvermögen, kurzfristige Verbindlichkeiten, Kasse, Mitarbeiter …). Automatische Berechnung von Eigenkapitalquote, Verschuldung, EBIT-/Netto-Marge, Current Ratio, ROE, Wachstum und Umsatz je Mitarbeiter; **Quadranten-Matrix** (Eigenkapitalquote × Marge), **Risiko-Flags/Score** (negative Eigenkapital, Verluste, Liquidität, Umsatzrückgang) sowie Portfolio-Ansicht über alle Firmen.
+- **Deep Dive**: Strukturierte Unternehmensanalyse (Kurzprofil, Geschäftsmodell, Marktumfeld, Positionierung, Kundenstruktur, Stärken, Risiken/Datenlücken, Chancen, offene Fragen, Datenqualität) – deterministisch aus lokalen Fakten oder optional **KI-gestützt** über einen konfigurierbaren OpenAI-kompatiblen Endpunkt (z. B. Ollama, OpenRouter, OpenAI), mit automatischem Fallback auf die Regelanalyse.
+- **Netzwerk & Verbindungspfade**: Beteiligungen/Holdings, Kunden, Lieferanten, Mitbewerber, Partner und Schlüsselpersonen (Geschäftsführung, Vorstand, Aufsichtsrat, Prokurist, Gesellschafter) pflegen; interaktive Netzwerk-Grafik; kürzester Verbindungspfad zwischen zwei Unternehmen inkl. **Warm-Intro** über gemeinsame Personen.
+- **Insight Agent**: Hintergrund-Worker + Regel-Engine; klassifiziert Änderungen (Status, Management/Personalie, Kapitalmaßnahme, Struktur, Publikation), prüft Finanzkennzahlen auf Risikosignale und stellt alles als priorisierten Hinweis-Feed mit „gelesen“-Markierung und Firmenprofil-Sprung bereit.
+- **Publikationen & News**: Jahresabschlüsse, Bekanntmachungen, Kapital-/Management-Ereignisse und News pro Firma; optionale News-Anreicherung über die öffentliche Google-News-RSS-Suche (auf Klick, kein API-Key) sowie Mitarbeiter-Insights aus den Finanzjahren.
+- **Beobachtungsliste & Veränderungen**: Firmen dauerhaft beobachten; automatischer Abgleich im Hintergrund (Standard: alle 24 h, quota-schonend); Änderungserkennung für Status, Name, Sitz, Historie, Dokumente & Co. mit kategorisiertem Änderungsprotokoll.
 - **Dashboard & Auswertung**: ECharts-Diagramme zu Aktivität über Zeit, Bundesländern, Registergerichten, Registerarten, Status, Rechtsformen, Sitzen und Top-Suchbegriffen – inkl. Zeitraum-Filter (7/30/90 Tage) und CSV/JSON-Export.
 - **Cache & Kontingent**: Wiederholte Suchen kommen aus dem Cache (Standard 24 h) und verbrauchen kein Portal-Kontingent. Live-Suchen werden über einen persistenten Token-Bucket begrenzt; erschöpfte Kontingente werden klar angezeigt.
-- **Sicherheit**: Single-Admin-Login (PBKDF2-Hash, HttpOnly-Session-Cookie), geschützte API.
-- **Modernes UI**: Dark/Light-Design, Sidebar am Desktop, Bottom-Navigation auf dem Smartphone, mobiletauglich bis 320 px, Demo-Daten zum Ausprobieren.
+- **Sicherheit**: Single-Admin-Login (PBKDF2-Hash, HttpOnly-Session-Cookie), geschützte API; optionale LLM-Zugangsdaten werden nur maskiert ausgegeben.
+- **Modernes UI**: Dark/Light-Design, Sidebar am Desktop, scrollbare Bottom-Navigation auf dem Smartphone, mobiletauglich bis 320 px, Demo-Daten (36 fiktive Firmen inkl. Bilanzen, Netzwerk, Publikationen und Insight-Hinweisen) zum Ausprobieren.
 
 ---
 
@@ -84,8 +92,13 @@ Wichtig:
   - **24 h Cache** für identische Suchparameter (einstellbar 1–168 h). Cache-Treffer verbrauchen kein Kontingent.
   - **Watchlist-Prüfung** gestaffelt im Hintergrund (Standard alle 24 h, max. 2 Firmen pro Durchlauf, stoppt bei erschöpftem Kontingent).
   - **Retry mit Backoff** nur bei Verbindungsabbrüchen/5xx; keine Umgehung von Sperren oder Captchas.
-- **Haftungshinweis**: Daten können veraltet oder unvollständig sein; maßgeblich ist der amtliche Registereintrag. FirmenRadar ist keine Rechts- oder Steuerberatung. Die Rechtsform-Kategorien in Diagrammen werden heuristisch aus dem Firmennamen abgeleitet.
+- **Haftungshinweis**: Daten können veraltet oder unvollständig sein; maßgeblich ist der amtliche Registereintrag. FirmenRadar ist keine Rechts-, Steuer- oder Anlageberatung und keine Bonitätsauskunft. Die Rechtsform-Kategorien in Diagrammen werden heuristisch aus dem Firmennamen abgeleitet.
 - **Dokumente** (AD, CD, HD, DK, UT, VÖ, SI …) werden nur als Liste erfasst; der eigentliche Dokumentabruf/PDF-Download erfolgt im Registerportal (Phase 2).
+- **Bilanzen & Finanzdaten**: Das Registerportal liefert **keine** Jahresabschlüsse. Finanzdaten werden in FirmenRadar manuell, per CSV/JSON-Import oder über Demo-Daten gepflegt und ausschließlich daraus berechnet (fehlende Werte bleiben leer, keine Schätzung). Für die amtlichen Abschlüsse verlinkt das Profil auf den Bundesanzeiger/das Unternehmensregister.
+- **Netzwerkdaten**: Die Suchtreffer des Handelsregisters enthalten keine Gesellschafter- oder Managementlisten. Beteiligungen, Kunden/Lieferanten und Schlüsselpersonen werden lokal gepflegt (z. B. aus Registerdokumenten oder eigenen Recherchen); Demo-Daten liefern ein Beispielnetzwerk.
+- **Deep Dive & KI**: Die regelbasierte Analyse nutzt ausschließlich lokale Fakten und markiert Datenlücken. Ein optionaler KI-Assistent (OpenAI-kompatibler Chat-Endpunkt, in Einstellungen oder per `FR_LLM_BASE_URL`/`FR_LLM_MODEL`/`FR_LLM_API_KEY`) formuliert daraus den Deep Dive; bei Fehlern fällt FirmenRadar automatisch auf die Regelanalyse zurück. Externe Marktdaten sind nicht enthalten.
+- **News**: „News aktualisieren“ ist optional und ruft die öffentliche Google-News-RSS-Suche auf; Verfügbarkeit und Ergebnisse hängen von Google ab. Manuelle Publikationen und Registerdokumente funktionieren unabhängig davon.
+- **Weitere öffentliche Quellen**: Bundesanzeiger, Unternehmensregister und NorthData werden – anders als bei einem kommerziellen Datenanbieter – nicht automatisiert gescrapt; FirmenRadar verlinkt auf die amtlichen Portale und konzentriert sich auf Registerdaten plus eigene, nachvollziehbare Datenpflege.
 
 ---
 
@@ -158,11 +171,16 @@ Bei `--update` wird der Port aus `/opt/firmenradar/.env.runtime` gelesen (sofern
 ## Erste Schritte nach der Installation
 
 1. **URL öffnen**: `http://<CT-IP>:8790` → Admin-Passwort festlegen (min. 8 Zeichen).
-2. **Firmensuche**: Firmenname oder Schlagwort eingeben, z. B. „Nordlicht Logistik“. Erweiterte Filter (Bundesland, Gericht, Registerart, Rechtsform, Ort …) über „Erweiterte Filter“.
-3. **Details & Beobachten**: In der Trefferliste „Details“ öffnen (Notizen/Tags, Historie, Dokumente) und „Beobachten“ aktivieren.
-4. **Watchlist**: Beobachtete Firmen werden automatisch geprüft; „Jetzt prüfen“ erzwingt eine Live-Abfrage (verbraucht 1 Kontingent-Einheit). Änderungen erscheinen im Änderungsprotokoll.
-5. **Auswertung**: Diagramme zu 7/30/90 Tagen, Export als CSV/JSON.
-6. **Demo-Daten** (optional): In den Einstellungen oder auf dem leeren Dashboard 36 fiktive Unternehmen + 30 Tage Aktivität laden – ohne Portal-Abruf, klar als „Demo“ markiert und jederzeit entfernbar.
+2. **Firmensuche**: Firmenname oder Schlagwort eingeben, z. B. „Nordlicht Logistik“. Erweiterte Filter (Bundesland, Gericht, Registerart, Rechtsform, Ort …) über „Erweiterte Filter“; natürliche Sprache über „Smart-Suche“.
+3. **Firmenprofil öffnen**: In der Trefferliste „Profil“ oder im Detail-Drawer „Profil & Analyse“ klicken. Dort warten sechs Bereiche: Übersicht (Stammdaten, Notizen/Tags, Lookalikes, Änderungen), Finanzen, Deep Dive, Netzwerk, Publikationen und Chronik.
+4. **Finanzen pflegen**: Unter „Finanzen“ Jahresabschlüsse manuell erfassen oder CSV/JSON importieren (Vorlage herunterladbar) → Kennzahlen, Quadranten-Matrix und Risiko-Flags erscheinen sofort; Portfolio-Übersicht unter „Finanzen“ in der Navigation.
+5. **Deep Dive**: Regelbasierte Analyse ist sofort verfügbar; optional in den Einstellungen einen OpenAI-kompatiblen LLM-Endpunkt (z. B. Ollama) hinterlegen und „Deep Dive aktualisieren“ klicken.
+6. **Netzwerk & Verbindungspfade**: Im Firmenprofil unter „Netzwerk“ Beteiligungen, Kunden/Lieferanten und Schlüsselpersonen anlegen; unter „Netzwerk“ in der Navigation zwei Firmen wählen und den kürzesten Pfad inkl. Warm-Intro berechnen.
+7. **Insight Agent**: Beobachtete Firmen und Finanzrisiken werden automatisch ausgewertet; Hinweise im Bereich „Insight Agent“ lesen/abhaken. „Agent jetzt prüfen“ stößt die Regel-Engine manuell an (ohne Portal-Abruf).
+8. **Publikationen & News**: Jahresabschlüsse, Bekanntmachungen und Kapital-/Management-Ereignisse manuell erfassen; „News aktualisieren“ lädt optional aktuelle Meldungen über Google News RSS.
+9. **Watchlist**: Beobachtete Firmen werden automatisch geprüft; „Jetzt prüfen“ erzwingt eine Live-Abfrage (verbraucht 1 Kontingent-Einheit). Änderungen erscheinen kategorisiert im Änderungsprotokoll.
+10. **Auswertung**: Diagramme zu 7/30/90 Tagen, Export als CSV/JSON.
+11. **Demo-Daten** (optional): In den Einstellungen oder auf dem leeren Dashboard 36 fiktive Unternehmen, 28 Jahresabschlüsse, Netzwerk, Publikationen, 30 Tage Aktivität und Insight-Hinweise laden – ohne Portal-Abruf, klar als „Demo“ markiert und jederzeit entfernbar.
 
 ---
 
@@ -204,7 +222,11 @@ pct enter <CTID>
 - **Portal-Änderungen**: Das Registerportal ist HTML/JSF ohne API. Ändert sich die Seite, erkennt der Parser das und meldet „Portal-Format geändert“ statt stiller Falschdaten. Die Fixture-Tests unter `app/backend/tests/` müssen dann mit neuem HTML aktualisiert werden.
 - **Kein Massen-Scraping**: Bitte das Kontingent nicht dauerhaft auf 60 stellen (jede Live-Suche = 3 HTTP-Anfragen). Die Nutzungsordnung des Portals begrenzt Abrufe auf 60/Stunde.
 - **Watchlist-Prüfung**: Für eine Änderungserkennung wird die Firma per Namenssuche live abgefragt und über Gericht + Registernummer zugeordnet. Nicht gefundene Firmen werden als „nicht gefunden“ gemeldet, aber nicht als Änderung gespeichert.
-- **Dokumente/PDF**: In v1 nur Dokumentarten als Liste; kein PDF-Abruf.
+- **Dokumente/PDF**: In v2 werden Dokumentarten als Liste erfasst und im Profil angezeigt; der eigentliche PDF-Abruf erfolgt weiterhin im Registerportal.
+- **Finanzielle Daten**: Finanzdaten sind lokal gepflegt/importiert; die Zahlen werden nicht automatisch aus Bundesanzeiger-XBRL übernommen. CSV-Import erkennt deutsche und englische Spaltennamen sowie Zahlenformate wie `1.234.567,89`.
+- **Netzwerk**: Beziehungen und Schlüsselpersonen sind manuell zu pflegen; die Demo-Daten enthalten ein fiktives Beispielnetzwerk. Es werden keine Gesellschafterlisten oder Handelsregisterdokumente automatisch ausgewertet.
+- **KI-Funktion**: Ohne konfiguriertes LLM arbeitet der Deep Dive deterministisch; mit LLM werden Unternehmensdaten an den konfigurierten Endpunkt gesendet (Datenschutz/Token-Kosten beachten). KI-Antworten sind nicht fehlerfrei und ersetzen keine Prüfung.
+- **News**: Google-News-RSS kann je nach Netzwerk/Region nicht erreichbar sein; Fehler werden angezeigt, die App bleibt nutzbar. Kommerzielle Datenquellen (NorthData, Creditreform …) werden nicht eingebunden.
 - **Nur eine Seite pro Suche**: Das Portal liefert max. 100 Treffer pro Seite; tiefere Paginierung ist nicht implementiert (Trefferzahl wird angezeigt).
 - **LXC**: Debian-Template erforderlich (systemd), `nesting=1,keyctl=1` werden gesetzt; kein Docker, keine GPU nötig. Node.js wird nur für den Build im Installer benötigt, nicht zur Laufzeit.
 - **Single-Admin**: Ein Admin-Passwort, keine Mehrbenutzerverwaltung.
@@ -216,12 +238,12 @@ pct enter <CTID>
 
 | Prüfung | Ergebnis |
 |---|---|
-| `python3 -m pytest` (Backend) | **42 passed** – Parser (echte HTML-Fixture), Formular-Mapping, Rate-Limit/Cache, Watchlist-Diff, Stats, Export, Auth, API (TestClient) |
+| `python3 -m pytest` (Backend) | **83 passed** – Parser (echte HTML-Fixture), Formular-Mapping, Rate-Limit/Cache, Watchlist-Diff, Stats, Export, Auth, API (TestClient) sowie Finanzkennzahlen/CSV-JSON-Import/Quadranten/Risiko, Netzwerk-Graph/Verbindungspfade, Deep Dive/LLM-Fallback, Insight-Engine, Publikationen/News, Lookalike/Smart-Suche |
 | `bash harness/run.sh` (Mock-Harness) | **221 passed** – CLI/Validierung (inkl. README-`bash -c … -- optionen`-Muster), Happy Path, Storage/Template-Wahl (arch-bewusst), Idempotenz, `--force`, `--update` (Port-Erhalt), `--status`, `--uninstall`, DNS-Fallback, Fehlerkette, explizite Optionen, belegte IDs |
 | `bash -n` / `shellcheck -S warning install/firmenradar.sh` | grün |
 | Live-Portal-Smoke-Test | `PortalClient.search("Deutsche Bahn")` → 14 Treffer, 10 Ergebnisseiten-Einträge, Historie korrekt geparst |
-| Playwright Desktop-E2E | Setup → Demo → Suche → Detail/Notiz → Beobachten → Watchlist → Auswertung → Verlauf → Einstellungen → Theme, 0 Console-/Page-Errors |
-| Playwright Mobile | 6 Breiten (320–430 px) × alle Routen + Detail-Drawer + Login: kein horizontales Overflow, Inputs ≥ 16 px, Touch-Ziele ≥ 40 px |
+| Playwright Desktop-E2E | Login → alle Seiten inkl. Insight Agent, Netzwerk-Pfad, Portfolio-Finanzen, Firmenprofil (Übersicht/Finanzen/Deep Dive/Netzwerk/Publikationen/Chronik), Smart-Suche, KI-Einstellungen; UI-Interaktionen für Bilanz anlegen/löschen, Publikation anlegen/löschen, Beziehung anlegen/löschen, LLM-Einstellungen speichern/leeren; 0 Console-/Page-Errors |
+| Playwright Mobile | 390×844: alle 10 Routen + Profil-Tabs ohne horizontales Overflow, Touch-Ziele ≥ 40 px, Inputs ≥ 16 px, Bottom-Navigation scrollbar |
 | Vite Production-Build | grün (`dist/index.html`, Assets) |
 | **Live-Lauf auf Proxmox VE** | **CT 200 auf ProxSmartHome, `http://10.120.1.102:8790`** – offizieller GitHub-One-Liner verifiziert: frischer `--force`-Install, `--status`, `--update` und Reboot-Test grün (`onboot=1`, nach Reboot in 5 s HEALTHY, Setup-Screen wartet). Frühere Live-Prüfung: echte Suche („Deutsche Bahn“ → 14 Treffer, 4 s), Cache-Treffer ohne Kontingentverbrauch, Watchlist/Notiz/Export/Charts, Playwright 0 Console-/Page-Errors |
 
@@ -249,6 +271,11 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 FR_DATA_DIR=/tmp/firmenradar-dev FR_FRONTEND_DIST=../frontend/dist \
   .venv/bin/uvicorn firmenradar.main:app --host 127.0.0.1 --port 8790
 
+# Optionaler KI-Endpunkt (OpenAI-kompatibel, z. B. lokales Ollama)
+# alternativ in der UI unter Einstellungen → KI-Assistent pflegen
+FR_LLM_BASE_URL=http://127.0.0.1:11434/v1 FR_LLM_MODEL=qwen2.5:7b \
+  .venv/bin/uvicorn firmenradar.main:app --host 127.0.0.1 --port 8790
+
 # Frontend (Dev-Server mit Proxy auf 8790)
 cd app/frontend
 npm install
@@ -259,9 +286,13 @@ npm run build      # Produktions-Build nach dist/
 Projektstruktur:
 
 ```
-app/backend/firmenradar/    FastAPI-App: portal.py (Client/Parser), service.py, db.py, auth.py, demo.py, legal.py, main.py
+app/backend/firmenradar/    FastAPI-App: main.py, service.py, db.py, portal.py, finance.py,
+                            intelligence.py, network.py, news.py, auth.py, demo.py, legal.py
 app/backend/tests/          pytest + HTML-Fixtures
-app/frontend/src/           React + ECharts (pages/, components/, charts.js, styles.css)
+app/frontend/src/           React + ECharts (pages/: Dashboard, SearchPage, CompanyProfile,
+                            FinancialsPage, NetworkPage, InsightsPage, Watchlist, …;
+                            components/: FinancePanel, NetworkPanel, DeepDivePanel,
+                            PublicationsPanel, CompanyDetail; charts.js, styles.css)
 deploy/firmenradar.service  systemd-Unit
 install/firmenradar.sh      Proxmox-Installer (One-Liner)
 harness/run.sh              Mock-Harness (221 Assertions)

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import auth, config, db, portal, service
+from . import auth, config, db, finance, intelligence, network, portal, service
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("firmenradar")
@@ -27,6 +27,7 @@ async def _watchlist_worker() -> None:
             processed = await asyncio.to_thread(service.process_watchlist_due)
             if processed:
                 logger.info("Watchlist-Prüfung: %s", processed)
+            await asyncio.to_thread(service.generate_all_insights)
         except asyncio.CancelledError:
             raise
         except Exception:  # pragma: no cover - defensiver Worker
@@ -136,6 +137,49 @@ class SettingsRequest(BaseModel):
     quota_per_hour: Optional[int] = None
     cache_ttl_hours: Optional[int] = None
     watch_interval_hours: Optional[int] = None
+    llm_base_url: Optional[str] = None
+    llm_model: Optional[str] = None
+    llm_api_key: Optional[str] = None
+    clear_llm_api_key: Optional[bool] = None
+
+
+class SmartSearchRequest(BaseModel):
+    text: str = ""
+
+
+class RelationRequest(BaseModel):
+    related_company_id: Optional[int] = None
+    related_name: str = ""
+    relation_type: str = "other"
+    share_percent: Optional[float] = None
+    since: str = ""
+    notes: str = ""
+
+
+class PersonRequest(BaseModel):
+    name: str = ""
+    role: str = "Geschäftsführung"
+    since: str = ""
+    until: str = ""
+    notes: str = ""
+
+
+class PublicationRequest(BaseModel):
+    pub_date: str = ""
+    category: str = "sonstiges"
+    title: str = ""
+    source: str = ""
+    url: str = ""
+    summary: str = ""
+
+
+class AnalysisRequest(BaseModel):
+    refresh: bool = True
+
+
+class FinancialImportRequest(BaseModel):
+    format: str = "csv"
+    data: Any = ""
 
 
 # ── Öffentliche Endpunkte ───────────────────────────────────────────────────
@@ -220,6 +264,16 @@ def meta() -> dict[str, Any]:
         "page_sizes": portal.PAGE_SIZES,
         "quota": service.quota_status(),
         "settings": service.get_settings(),
+        "publication_categories": service.PUBLICATION_CATEGORIES,
+        "relation_types": network.RELATION_TYPES,
+        "person_roles": network.PERSON_ROLES,
+        "change_categories": intelligence.CHANGE_CATEGORIES,
+        "insight_categories": service.INSIGHT_CATEGORIES,
+        "financial_field_labels": finance.FIELD_LABELS,
+        "financial_thresholds": {
+            "equity": finance.EQUITY_THRESHOLD,
+            "margin": finance.MARGIN_THRESHOLD,
+        },
     }
 
 
@@ -239,12 +293,219 @@ def search(payload: SearchRequest) -> dict[str, Any]:
         raise _error("portal_error", str(exc), 502)
 
 
+@router.post("/search/interpret")
+def search_interpret(payload: SmartSearchRequest) -> dict[str, Any]:
+    if not payload.text.strip():
+        raise _error("validation", "Bitte einen Suchtext eingeben.", 400)
+    return service.interpret_search(payload.text)
+
+
+@router.get("/companies")
+def companies_list(q: str = "", limit: int = Query(200, ge=1, le=500)) -> dict[str, Any]:
+    return {"items": service.list_companies(q, limit)}
+
+
+def _validation_or_404(exc: Exception) -> HTTPException:
+    if isinstance(exc, service.SearchValidationError):
+        return _error("validation", str(exc), 400)
+    if isinstance(exc, LookupError):
+        return _error("not_found", str(exc), 404)
+    raise exc
+
+
 @router.get("/companies/{company_id}")
 def company_detail(company_id: int) -> dict[str, Any]:
     data = service.get_company(company_id)
     if data is None:
         raise _error("not_found", "Unternehmen nicht gefunden.", 404)
     return data
+
+
+@router.get("/companies/{company_id}/profile")
+def company_profile(company_id: int) -> dict[str, Any]:
+    data = service.get_company_profile(company_id)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return data
+
+
+@router.get("/companies/{company_id}/financials")
+def company_financials(company_id: int) -> dict[str, Any]:
+    data = service.get_financials(company_id)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return data
+
+
+@router.post("/companies/{company_id}/financials")
+def company_financials_upsert(company_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        data = service.upsert_financial_statement(company_id, payload)
+    except Exception as exc:  # noqa: BLE001
+        raise _validation_or_404(exc)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return data
+
+
+@router.post("/companies/{company_id}/financials/import")
+def company_financials_import(company_id: int, payload: FinancialImportRequest) -> dict[str, Any]:
+    try:
+        data = service.import_financial_statements(company_id, payload.format, payload.data)
+    except Exception as exc:  # noqa: BLE001
+        raise _validation_or_404(exc)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return data
+
+
+@router.delete("/companies/{company_id}/financials/{year}")
+def company_financials_delete(company_id: int, year: int) -> dict[str, Any]:
+    return {"removed": service.delete_financial_statement(company_id, year)}
+
+
+@router.get("/financials")
+def financials_all() -> dict[str, Any]:
+    return service.financials_overview()
+
+
+@router.get("/companies/{company_id}/relations")
+def company_relations(company_id: int) -> dict[str, Any]:
+    data = service.get_company_network(company_id, depth=1)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return {"items": data["relations"]}
+
+
+@router.post("/companies/{company_id}/relations")
+def company_relations_add(company_id: int, payload: RelationRequest) -> dict[str, Any]:
+    try:
+        return service.add_relation(company_id, payload.model_dump())
+    except Exception as exc:  # noqa: BLE001
+        raise _validation_or_404(exc)
+
+
+@router.delete("/relations/{relation_id}")
+def relation_delete(relation_id: int) -> dict[str, Any]:
+    return {"removed": service.delete_relation(relation_id)}
+
+
+@router.get("/companies/{company_id}/people")
+def company_people_list(company_id: int) -> dict[str, Any]:
+    data = service.get_company_network(company_id, depth=1)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return {"items": data["people"]}
+
+
+@router.post("/companies/{company_id}/people")
+def company_people_add(company_id: int, payload: PersonRequest) -> dict[str, Any]:
+    try:
+        return service.add_person(company_id, payload.model_dump())
+    except Exception as exc:  # noqa: BLE001
+        raise _validation_or_404(exc)
+
+
+@router.delete("/people/{person_id}")
+def person_delete(person_id: int) -> dict[str, Any]:
+    return {"removed": service.delete_person(person_id)}
+
+
+@router.get("/network")
+def network_get(company_id: Optional[int] = None, depth: int = Query(2, ge=1, le=4)) -> dict[str, Any]:
+    try:
+        return service.get_network_overview(company_id, depth=depth)
+    except LookupError as exc:
+        raise _error("not_found", str(exc), 404)
+
+
+@router.get("/network/path")
+def network_path(from_id: int = Query(...), to_id: int = Query(...)) -> dict[str, Any]:
+    try:
+        return service.find_network_path(from_id, to_id)
+    except LookupError as exc:
+        raise _error("not_found", str(exc), 404)
+
+
+@router.get("/companies/{company_id}/publications")
+def company_publications(company_id: int) -> dict[str, Any]:
+    if service.get_company(company_id) is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return {"items": service.list_publications(company_id)}
+
+
+@router.post("/companies/{company_id}/publications")
+def company_publications_add(company_id: int, payload: PublicationRequest) -> dict[str, Any]:
+    try:
+        return service.add_publication(company_id, payload.model_dump())
+    except Exception as exc:  # noqa: BLE001
+        raise _validation_or_404(exc)
+
+
+@router.delete("/publications/{publication_id}")
+def publication_delete(publication_id: int) -> dict[str, Any]:
+    return {"removed": service.delete_publication(publication_id)}
+
+
+@router.post("/companies/{company_id}/news/refresh")
+def company_news_refresh(company_id: int) -> dict[str, Any]:
+    if service.get_company(company_id) is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return service.refresh_news(company_id)
+
+
+@router.get("/companies/{company_id}/lookalike")
+def company_lookalike(company_id: int, limit: int = Query(12, ge=1, le=50)) -> dict[str, Any]:
+    data = service.find_lookalikes(company_id, limit)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return data
+
+
+@router.get("/companies/{company_id}/analysis")
+def company_analysis_get(company_id: int) -> dict[str, Any]:
+    data = service.generate_analysis(company_id, refresh=False)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return data
+
+
+@router.post("/companies/{company_id}/analysis")
+def company_analysis_generate(company_id: int, payload: AnalysisRequest | None = None) -> dict[str, Any]:
+    refresh = True if payload is None else bool(payload.refresh)
+    data = service.generate_analysis(company_id, refresh=refresh)
+    if data is None:
+        raise _error("not_found", "Unternehmen nicht gefunden.", 404)
+    return data
+
+
+@router.get("/insights")
+def insights_list(
+    limit: int = Query(100, ge=1, le=500),
+    unread_only: bool = False,
+    category: Optional[str] = None,
+    company_id: Optional[int] = None,
+) -> dict[str, Any]:
+    return service.list_insights(limit=limit, unread_only=unread_only, category=category, company_id=company_id)
+
+
+@router.post("/insights/run")
+def insights_run() -> dict[str, Any]:
+    result = service.generate_all_insights()
+    result["feed"] = service.list_insights(limit=100)
+    return result
+
+
+@router.post("/insights/read-all")
+def insights_read_all() -> dict[str, Any]:
+    return service.mark_all_insights_read()
+
+
+@router.post("/insights/{insight_id}/read")
+def insight_read(insight_id: str) -> dict[str, Any]:
+    if not service.mark_insight_read(insight_id):
+        raise _error("not_found", "Hinweis nicht gefunden.", 404)
+    return {"ok": True}
 
 
 @router.patch("/companies/{company_id}/notes")

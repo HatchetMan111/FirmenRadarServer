@@ -14,6 +14,7 @@ import {
   AlertTriangle,
   Clock,
   ExternalLink,
+  Sparkles,
 } from 'lucide-react'
 import { api } from '../api'
 import { Badge, Card, EmptyState, ErrorBanner, Skeleton, Spinner } from '../components/ui'
@@ -36,7 +37,7 @@ const DEFAULT_FILTERS = {
   page_size: 100,
 }
 
-export default function SearchPage({ meta, routeParams, routeNonce, toast, refreshMeta, openSearch }) {
+export default function SearchPage({ meta, routeParams, routeNonce, toast, refreshMeta, openSearch, openCompany }) {
   const [filters, setFilters] = useState({ ...DEFAULT_FILTERS })
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -45,6 +46,10 @@ export default function SearchPage({ meta, routeParams, routeNonce, toast, refre
   const [quotaError, setQuotaError] = useState(null)
   const [detailId, setDetailId] = useState(null)
   const [watchBusy, setWatchBusy] = useState(null)
+  const [smartOpen, setSmartOpen] = useState(false)
+  const [smartText, setSmartText] = useState('')
+  const [smartBusy, setSmartBusy] = useState(false)
+  const [smartInfo, setSmartInfo] = useState(null)
 
   const set = (key, value) => setFilters((prev) => ({ ...prev, [key]: value }))
 
@@ -81,14 +86,60 @@ export default function SearchPage({ meta, routeParams, routeNonce, toast, refre
   )
 
   useEffect(() => {
-    const q = routeParams?.get('q') || ''
-    if (q) {
-      setFilters((prev) => ({ ...prev, q }))
-      runSearch({ q })
+    if (!routeParams) return
+    const next = { ...DEFAULT_FILTERS }
+    const boolKeys = ['similar', 'include_deleted']
+    const textKeys = ['q', 'mode', 'register_type', 'state', 'court', 'register_number', 'legal_form', 'plz', 'city', 'street']
+    let touched = false
+    for (const key of textKeys) {
+      if (routeParams.has(key)) {
+        next[key] = routeParams.get(key) || ''
+        touched = true
+      }
     }
-    // Absichtlich nur bei neuer Route (openSearch) auslösen, nicht bei jeder Filteränderung.
+    for (const key of boolKeys) {
+      if (routeParams.has(key)) {
+        next[key] = ['true', '1', 'on', 'yes'].includes(String(routeParams.get(key)).toLowerCase())
+        touched = true
+      }
+    }
+    if (routeParams.has('page_size')) {
+      const size = Number(routeParams.get('page_size'))
+      if ([10, 25, 50, 100].includes(size)) next.page_size = size
+      touched = true
+    }
+    if (!touched) return
+    setFilters(next)
+    if (next.q.trim()) {
+      runSearch(next)
+    }
+    // Absichtlich nur bei neuer Route (openSearch/openSearchParams) auslösen, nicht bei jeder Filteränderung.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeNonce])
+
+  const applySmartSearch = async (e) => {
+    e?.preventDefault?.()
+    if (!smartText.trim()) {
+      toast('Bitte beschreibe, was du suchst.', 'error')
+      return
+    }
+    setSmartBusy(true)
+    try {
+      const res = await api('/api/search/interpret', { method: 'POST', body: JSON.stringify({ text: smartText }) })
+      const next = { ...DEFAULT_FILTERS, ...res.params }
+      setFilters(next)
+      setSmartInfo(res)
+      if (next.q.trim()) {
+        runSearch(next)
+      } else {
+        toast('Kein Suchbegriff erkannt – bitte Filter prüfen.', 'warning')
+      }
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setSmartBusy(false)
+    }
+  }
 
   const submit = (e) => {
     e.preventDefault()
@@ -243,6 +294,14 @@ export default function SearchPage({ meta, routeParams, routeNonce, toast, refre
             </label>
             <button
               type="button"
+              className={`btn btn-ghost btn-sm ${smartOpen ? 'open' : ''}`}
+              onClick={() => setSmartOpen((o) => !o)}
+              aria-expanded={smartOpen}
+            >
+              <Sparkles size={15} /> Smart-Suche
+            </button>
+            <button
+              type="button"
               className={`btn btn-ghost btn-sm filter-toggle ${advancedOpen ? 'open' : ''}`}
               onClick={() => setAdvancedOpen((o) => !o)}
               aria-expanded={advancedOpen}
@@ -252,6 +311,40 @@ export default function SearchPage({ meta, routeParams, routeNonce, toast, refre
               <ChevronDown size={15} className="chev" />
             </button>
           </div>
+
+          {smartOpen && (
+            <div className="smart-search">
+              <form className="smart-search-form" onSubmit={applySmartSearch}>
+                <div className="smart-search-input">
+                  <Sparkles size={16} />
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="Natürliche Sprache: z. B. „Logistikfirmen in Bayern mit HRB“ oder „GmbH exakt in München auch gelöschte“"
+                    value={smartText}
+                    onChange={(e) => setSmartText(e.target.value)}
+                    aria-label="Suchbeschreibung in natürlicher Sprache"
+                    maxLength={300}
+                  />
+                </div>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={smartBusy || !smartText.trim()}>
+                  {smartBusy ? <Spinner /> : <Sparkles size={15} />} Filter erkennen &amp; suchen
+                </button>
+              </form>
+              {smartInfo && (
+                <div className="smart-explain">
+                  <span className="muted small">Erkannt aus „{smartInfo.original}“:</span>
+                  {(smartInfo.explanation || []).map((e, i) => (
+                    <span className="tag-chip" key={i}>{e}</span>
+                  ))}
+                </div>
+              )}
+              <p className="field-hint">
+                Die Smart-Suche übersetzt deutsche Beschreibungen regelbasiert in Registerportal-Filter (Bundesland, Registerart,
+                Rechtsform, Ort, Modus). Du kannst die erkannten Filter danach im Formular anpassen.
+              </p>
+            </div>
+          )}
 
           {advancedOpen && (
             <div className="filter-grid">
@@ -501,6 +594,9 @@ export default function SearchPage({ meta, routeParams, routeNonce, toast, refre
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDetailId(c.id)}>
                       Details
                     </button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => openCompany?.(c.id)}>
+                      <ExternalLink size={14} /> Profil
+                    </button>
                     <button
                       type="button"
                       className={`btn btn-sm ${c.watched ? 'btn-watched' : 'btn-ghost'}`}
@@ -550,6 +646,11 @@ export default function SearchPage({ meta, routeParams, routeNonce, toast, refre
           onClose={() => setDetailId(null)}
           onChange={handleDetailChange}
           toast={toast}
+          onOpenProfile={() => {
+            const id = detailId
+            setDetailId(null)
+            openCompany?.(id)
+          }}
         />
       )}
     </div>

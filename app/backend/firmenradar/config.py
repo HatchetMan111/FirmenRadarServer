@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 
 # Layout: .../backend/firmenradar/config.py -> APP_ROOT ist .../app (Repo) bzw. /opt/firmenradar (CT)
 BASE_DIR = Path(__file__).resolve().parent
@@ -36,6 +36,12 @@ PORTAL_USER_AGENT = os.environ.get(
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/15.5 Safari/605.1.15",
 )
+
+# Optionaler KI-Assistent (OpenAI-kompatibler Chat-Endpunkt, z. B. Ollama/OpenRouter/OpenAI)
+LLM_BASE_URL = os.environ.get("FR_LLM_BASE_URL", "")
+LLM_MODEL = os.environ.get("FR_LLM_MODEL", "")
+LLM_API_KEY = os.environ.get("FR_LLM_API_KEY", "")
+LLM_TIMEOUT = float(os.environ.get("FR_LLM_TIMEOUT", "45"))
 
 SESSION_DAYS = 7
 COOKIE_NAME = "fr_session"

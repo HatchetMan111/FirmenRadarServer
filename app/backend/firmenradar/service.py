@@ -10,7 +10,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from . import config, db, demo, portal
+import requests
+
+from . import config, db, demo, finance, intelligence, network, news, portal
 from .db import get_int_setting, get_setting, load_json, parse_iso, set_setting, utcnow
 from .legal import extract_legal_form
 
@@ -38,7 +40,15 @@ CHANGE_FIELD_LABELS = {
     "legal_form": "Rechtsform",
     "documents": "Dokumente",
     "history": "Historie",
-}
+    "person_added": "Person hinzugefügt",
+    "person_removed": "Person entfernt",
+    "publication:capital": "Kapitalmaßnahme",
+    "publication:kapital": "Kapitalmaßnahme",
+    "publication:management": "Management",
+    "publication:bekanntmachung": "Bekanntmachung",
+    "publication:jahresabschluss": "Jahresabschluss",
+    "publication:news": "News",
+} 
 
 
 class QuotaExceeded(Exception):
@@ -817,6 +827,24 @@ def search_history(limit: int = 50) -> list[dict[str, Any]]:
 
 # ── Einstellungen ───────────────────────────────────────────────────────────
 
+def _llm_settings(conn: Any) -> dict[str, Any]:
+    base_url = (get_setting(conn, "llm_base_url", "") or config.LLM_BASE_URL or "").strip().rstrip("/")
+    model = (get_setting(conn, "llm_model", "") or config.LLM_MODEL or "").strip()
+    api_key = (get_setting(conn, "llm_api_key", "") or config.LLM_API_KEY or "").strip()
+    return {"base_url": base_url, "model": model, "api_key": api_key}
+
+
+def _llm_public(conn: Any) -> dict[str, Any]:
+    s = _llm_settings(conn)
+    return {
+        "base_url": s["base_url"],
+        "model": s["model"],
+        "configured": bool(s["base_url"] and s["model"]),
+        "has_api_key": bool(s["api_key"]),
+        "api_key_masked": "••••••••" if s["api_key"] else "",
+    }
+
+
 def get_settings() -> dict[str, Any]:
     with db.db() as conn:
         return {
@@ -825,6 +853,8 @@ def get_settings() -> dict[str, Any]:
             "watch_interval_hours": get_int_setting(conn, "watch_interval_hours", config.DEFAULT_WATCH_INTERVAL_HOURS),
             "demo_seeded": get_setting(conn, "demo_seeded", "0") == "1",
             "max_quota_per_hour": config.MAX_QUOTA_PER_HOUR,
+            "llm": _llm_public(conn),
+            "financial_field_labels": finance.FIELD_LABELS,
             "version": config.VERSION,
         }
 
@@ -862,6 +892,25 @@ def update_settings(payload: dict[str, Any]) -> dict[str, Any]:
                 "UPDATE watchlist SET next_check_at = ?",
                 ((now + timedelta(hours=value)).strftime("%Y-%m-%dT%H:%M:%SZ"),),
             )
+        if payload.get("llm_base_url") is not None:
+            value = str(payload["llm_base_url"]).strip().rstrip("/")
+            if value and not re.match(r"^https?://", value):
+                raise SearchValidationError("LLM-Base-URL muss mit http:// oder https:// beginnen.")
+            if len(value) > 300:
+                raise SearchValidationError("LLM-Base-URL ist zu lang.")
+            set_setting(conn, "llm_base_url", value)
+        if payload.get("llm_model") is not None:
+            value = str(payload["llm_model"]).strip()
+            if len(value) > 150:
+                raise SearchValidationError("LLM-Modellname ist zu lang.")
+            set_setting(conn, "llm_model", value)
+        if payload.get("clear_llm_api_key"):
+            set_setting(conn, "llm_api_key", "")
+        elif payload.get("llm_api_key"):
+            value = str(payload["llm_api_key"]).strip()
+            if len(value) > 500:
+                raise SearchValidationError("LLM-API-Key ist zu lang.")
+            set_setting(conn, "llm_api_key", value)
     return get_settings()
 
 
@@ -872,6 +921,11 @@ def system_status() -> dict[str, Any]:
             "companies": conn.execute("SELECT COUNT(*) AS c FROM companies").fetchone()["c"],
             "watchlist": conn.execute("SELECT COUNT(*) AS c FROM watchlist").fetchone()["c"],
             "changes_open": conn.execute("SELECT COUNT(*) AS c FROM changes WHERE acknowledged = 0").fetchone()["c"],
+            "financial_statements": conn.execute("SELECT COUNT(*) AS c FROM financial_statements").fetchone()["c"],
+            "relations": conn.execute("SELECT COUNT(*) AS c FROM company_relations").fetchone()["c"],
+            "people": conn.execute("SELECT COUNT(*) AS c FROM company_people").fetchone()["c"],
+            "publications": conn.execute("SELECT COUNT(*) AS c FROM publications").fetchone()["c"],
+            "insights_open": conn.execute("SELECT COUNT(*) AS c FROM insights WHERE read_at IS NULL").fetchone()["c"],
         }
         last_req = conn.execute(
             "SELECT ts, status, duration_ms, detail FROM api_requests ORDER BY id DESC LIMIT 1"
@@ -943,3 +997,1110 @@ def seed_demo() -> dict:
 def clear_demo() -> dict:
     demo.clear_demo()
     return {"cleared": True}
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  Firmenprofil 2.0: Finanzen, Netzwerk, Publikationen, Deep Dive, Insights
+# ═══════════════════════════════════════════════════════════════════════════
+
+PUBLICATION_CATEGORIES = [
+    {"value": "jahresabschluss", "label": "Jahresabschluss"},
+    {"value": "bekanntmachung", "label": "Bekanntmachung"},
+    {"value": "kapital", "label": "Kapitalmaßnahme"},
+    {"value": "management", "label": "Management / Personalie"},
+    {"value": "news", "label": "News"},
+    {"value": "sonstiges", "label": "Sonstiges"},
+]
+PUBLICATION_CATEGORY_VALUES = {c["value"] for c in PUBLICATION_CATEGORIES}
+INSIGHT_CATEGORY_LABELS = {
+    "finance": "Finanzen",
+    "monitoring": "Monitoring",
+    "change": "Veränderung",
+    "network": "Netzwerk",
+    "publication": "Publikation",
+    "system": "System",
+}
+INSIGHT_CATEGORIES = [{"value": k, "label": v} for k, v in INSIGHT_CATEGORY_LABELS.items()]
+
+
+def list_companies(q: str = "", limit: int = 200) -> list[dict[str, Any]]:
+    limit = max(1, min(500, int(limit or 200)))
+    term = (q or "").strip()
+    with db.db() as conn:
+        if term:
+            like = f"%{term}%"
+            rows = conn.execute(
+                """SELECT * FROM companies WHERE name LIKE ? OR seat LIKE ? OR register_number LIKE ?
+                   ORDER BY name COLLATE NOCASE LIMIT ?""",
+                (like, like, like, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM companies ORDER BY name COLLATE NOCASE LIMIT ?", (limit,)).fetchall()
+        watched = _watch_ids(conn)
+        return [_company_to_dict(r, watched=r["id"] in watched) for r in rows]
+
+
+# ── Finanzen ────────────────────────────────────────────────────────────────
+
+_FIN_DB_FIELDS = (
+    "revenue", "ebit", "ebitda", "net_income", "equity", "total_assets",
+    "current_assets", "current_liabilities", "cash", "receivables", "inventory", "employees",
+)
+
+
+def _stmt_row_to_dict(row: Any) -> dict[str, Any]:
+    item = dict(row)
+    item["is_demo"] = bool(item.get("is_demo"))
+    return item
+
+
+def _financials_from_conn(conn: Any, company_id: int) -> dict[str, Any] | None:
+    exists = conn.execute("SELECT 1 FROM companies WHERE id = ?", (company_id,)).fetchone()
+    if exists is None:
+        return None
+    rows = conn.execute(
+        "SELECT * FROM financial_statements WHERE company_id = ? ORDER BY year ASC", (company_id,)
+    ).fetchall()
+    return finance.build_financials([_stmt_row_to_dict(r) for r in rows])
+
+
+def get_financials(company_id: int) -> dict[str, Any] | None:
+    with db.db() as conn:
+        return _financials_from_conn(conn, company_id)
+
+
+def _upsert_stmt_conn(conn: Any, company_id: int, item: dict[str, Any], *, is_demo: bool = False) -> None:
+    now = utcnow()
+    values = [company_id, item["year"]] + [item.get(f) for f in _FIN_DB_FIELDS] + [
+        item.get("source", ""), item.get("source_url", ""), item.get("notes", ""),
+        1 if is_demo else 0, now, now,
+    ]
+    placeholders = ", ".join("?" for _ in values)
+    cols = ", ".join(["company_id", "year", *_FIN_DB_FIELDS, "source", "source_url", "notes", "is_demo", "created_at", "updated_at"])
+    updates = ", ".join(f"{f} = excluded.{f}" for f in [*_FIN_DB_FIELDS, "source", "source_url", "notes", "is_demo", "updated_at"])
+    conn.execute(
+        f"INSERT INTO financial_statements({cols}) VALUES ({placeholders}) "
+        f"ON CONFLICT(company_id, year) DO UPDATE SET {updates}",
+        values,
+    )
+
+
+def upsert_financial_statement(company_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
+    try:
+        item = finance.normalize_statement(payload)
+    except finance.FinanceImportError as exc:
+        raise SearchValidationError(str(exc)) from exc
+    with db.db() as conn:
+        if conn.execute("SELECT 1 FROM companies WHERE id = ?", (company_id,)).fetchone() is None:
+            return None
+        _upsert_stmt_conn(conn, company_id, item, is_demo=bool(payload.get("is_demo")))
+    generate_company_insights(company_id)
+    return get_financials(company_id)
+
+
+def import_financial_statements(company_id: int, fmt: str, data: Any) -> dict[str, Any] | None:
+    fmt_norm = (fmt or "csv").strip().lower()
+    try:
+        if fmt_norm == "csv":
+            items = finance.parse_csv(str(data or ""))
+        elif fmt_norm == "json":
+            items = finance.parse_json(data)
+        else:
+            raise SearchValidationError("Import-Format muss 'csv' oder 'json' sein.")
+    except finance.FinanceImportError as exc:
+        raise SearchValidationError(str(exc)) from exc
+    deduped: dict[int, dict[str, Any]] = {}
+    for item in items:
+        deduped[int(item["year"])] = item
+    with db.db() as conn:
+        if conn.execute("SELECT 1 FROM companies WHERE id = ?", (company_id,)).fetchone() is None:
+            return None
+        for item in deduped.values():
+            _upsert_stmt_conn(conn, company_id, item, is_demo=False)
+    generate_company_insights(company_id)
+    financials = get_financials(company_id)
+    return {
+        "imported": len(deduped),
+        "years": sorted(deduped),
+        "financials": financials,
+    }
+
+
+def delete_financial_statement(company_id: int, year: int) -> bool:
+    with db.db() as conn:
+        cur = conn.execute(
+            "DELETE FROM financial_statements WHERE company_id = ? AND year = ?", (company_id, int(year))
+        )
+        removed = cur.rowcount > 0
+    if removed:
+        generate_company_insights(company_id)
+    return removed
+
+
+def financials_overview() -> dict[str, Any]:
+    with db.db() as conn:
+        rows = conn.execute(
+            """SELECT c.*, fs.id AS fs_id FROM companies c
+               JOIN (SELECT DISTINCT company_id FROM financial_statements) x ON x.company_id = c.id
+               JOIN financial_statements fs ON fs.company_id = c.id AND fs.year = (
+                   SELECT MAX(year) FROM financial_statements WHERE company_id = c.id
+               )
+               ORDER BY c.name COLLATE NOCASE"""
+        ).fetchall()
+        watched = _watch_ids(conn)
+        items = []
+        statements_total = conn.execute("SELECT COUNT(*) AS c FROM financial_statements").fetchone()["c"]
+        quadrant_counts: dict[str, int] = {}
+        risk_counts = {"low": 0, "medium": 0, "high": 0, "unknown": 0}
+        for row in rows:
+            company = _company_to_dict(row, watched=row["id"] in watched)
+            fin = _financials_from_conn(conn, row["id"]) or {}
+            q = fin.get("quadrant")
+            r = fin.get("risk") or {}
+            if q:
+                quadrant_counts[q["key"]] = quadrant_counts.get(q["key"], 0) + 1
+            level = r.get("level", "unknown")
+            risk_counts[level if level in risk_counts else "unknown"] += 1
+            items.append(
+                {
+                    "company": company,
+                    "latest": fin.get("latest"),
+                    "quadrant": q,
+                    "risk": r,
+                    "available_years": fin.get("available_years", []),
+                    "employee_insight": fin.get("employee_insight"),
+                }
+            )
+    return {
+        "items": items,
+        "summary": {
+            "companies_with_data": len(items),
+            "statements_total": statements_total,
+            "quadrant_counts": quadrant_counts,
+            "risk_counts": risk_counts,
+        },
+        "thresholds": {"equity": finance.EQUITY_THRESHOLD, "margin": finance.MARGIN_THRESHOLD},
+        "field_labels": finance.FIELD_LABELS,
+    }
+
+
+# ── Netzwerk ────────────────────────────────────────────────────────────────
+
+def _companies_light(conn: Any) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT id, name, seat, state, status, legal_form, register_type, register_number, is_demo FROM companies ORDER BY name COLLATE NOCASE"
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _relation_to_dict(row: Any) -> dict[str, Any]:
+    data = dict(row)
+    data["is_demo"] = bool(data.get("is_demo"))
+    data["relation_label"] = network.RELATION_LABELS.get(data.get("relation_type", "other"), "Verbunden")
+    data["display_name"] = data.get("related_company_name") or data.get("related_name") or ""
+    return data
+
+
+def _fetch_relations(conn: Any) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT r.*, c.name AS company_name, rc.name AS related_company_name
+           FROM company_relations r
+           JOIN companies c ON c.id = r.company_id
+           LEFT JOIN companies rc ON rc.id = r.related_company_id
+           ORDER BY r.id ASC"""
+    ).fetchall()
+    return [_relation_to_dict(r) for r in rows]
+
+
+def _person_to_dict(row: Any) -> dict[str, Any]:
+    data = dict(row)
+    data["is_demo"] = bool(data.get("is_demo"))
+    return data
+
+
+def _fetch_people(conn: Any) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT p.*, c.name AS company_name FROM company_people p
+           JOIN companies c ON c.id = p.company_id ORDER BY p.id ASC"""
+    ).fetchall()
+    return [_person_to_dict(r) for r in rows]
+
+
+def _network_graph_from_conn(conn: Any, company_id: int | None = None, depth: int = 2) -> dict[str, Any]:
+    companies = _companies_light(conn)
+    relations = _fetch_relations(conn)
+    people = _fetch_people(conn)
+    depth = max(1, min(4, int(depth or 2)))
+    return network.build_graph(companies, relations, people, focus_company_id=company_id, depth=depth)
+
+
+def get_company_network(company_id: int, depth: int = 2) -> dict[str, Any] | None:
+    with db.db() as conn:
+        if conn.execute("SELECT 1 FROM companies WHERE id = ?", (company_id,)).fetchone() is None:
+            return None
+        graph = _network_graph_from_conn(conn, company_id=company_id, depth=depth)
+        relations = _fetch_relations(conn)
+        people = _fetch_people(conn)
+        related = []
+        for rel in relations:
+            if rel["company_id"] == company_id:
+                rel = dict(rel)
+                rel["direction"] = "outgoing"
+                rel["other_company_id"] = rel.get("related_company_id")
+                rel["other_name"] = rel.get("display_name", "")
+                related.append(rel)
+            elif rel.get("related_company_id") == company_id:
+                rel = dict(rel)
+                rel["direction"] = "incoming"
+                rel["other_company_id"] = rel.get("company_id")
+                rel["other_name"] = rel.get("company_name", "")
+                related.append(rel)
+        own_people = [p for p in people if p["company_id"] == company_id]
+        return {
+            "company_id": company_id,
+            "graph": graph,
+            "relations": related,
+            "people": own_people,
+        }
+
+
+def get_network_overview(company_id: int | None = None, depth: int = 2) -> dict[str, Any]:
+    if company_id is not None:
+        data = get_company_network(company_id, depth=depth)
+        if data is None:
+            raise LookupError("Unternehmen nicht gefunden.")
+    else:
+        with db.db() as conn:
+            graph = _network_graph_from_conn(conn, company_id=None)
+            relations = _fetch_relations(conn)
+            people = _fetch_people(conn)
+            companies = _companies_light(conn)
+        data = {"company_id": None, "graph": graph, "relations": relations, "people": people}
+    data["companies"] = list_companies(limit=500)
+    data["relation_types"] = network.RELATION_TYPES
+    data["person_roles"] = network.PERSON_ROLES
+    return data
+
+
+def add_relation(company_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    relation_type = (payload.get("relation_type") or "other").strip().lower()
+    if relation_type not in network.RELATION_VALUES:
+        raise SearchValidationError("Ungültiger Beziehungstyp.")
+    related_id = payload.get("related_company_id")
+    if related_id in ("", None):
+        related_id = None
+    else:
+        try:
+            related_id = int(related_id)
+        except (TypeError, ValueError) as exc:
+            raise SearchValidationError("Ungültige Ziel-Firma.") from exc
+    if related_id == company_id:
+        raise SearchValidationError("Ein Unternehmen kann nicht mit sich selbst verknüpft werden.")
+    share = finance.parse_number(payload.get("share_percent"))
+    if share is not None and not 0 <= share <= 100:
+        raise SearchValidationError("Beteiligung muss zwischen 0 und 100 % liegen.")
+    notes = str(payload.get("notes") or "").strip()[:2000]
+    since = str(payload.get("since") or "").strip()[:40]
+    with db.db() as conn:
+        if conn.execute("SELECT 1 FROM companies WHERE id = ?", (company_id,)).fetchone() is None:
+            raise LookupError("Unternehmen nicht gefunden.")
+        related_name = str(payload.get("related_name") or "").strip()[:250]
+        if related_id is not None:
+            target = conn.execute("SELECT id, name FROM companies WHERE id = ?", (related_id,)).fetchone()
+            if target is None:
+                raise SearchValidationError("Ziel-Unternehmen nicht gefunden.")
+            related_name = target["name"]
+        else:
+            if not related_name:
+                raise SearchValidationError("Bitte Ziel-Unternehmen wählen oder einen Namen angeben.")
+            match = conn.execute(
+                "SELECT id, name FROM companies WHERE lower(name) = lower(?) LIMIT 1", (related_name,)
+            ).fetchone()
+            if match is not None and match["id"] != company_id:
+                related_id = match["id"]
+                related_name = match["name"]
+        cur = conn.execute(
+            """INSERT INTO company_relations(company_id, related_company_id, related_name, relation_type,
+               share_percent, since, notes, is_demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)""",
+            (company_id, related_id, related_name, relation_type, share, since, notes, utcnow()),
+        )
+        rel_id = cur.lastrowid
+        row = conn.execute(
+            """SELECT r.*, c.name AS company_name, rc.name AS related_company_name
+               FROM company_relations r JOIN companies c ON c.id = r.company_id
+               LEFT JOIN companies rc ON rc.id = r.related_company_id WHERE r.id = ?""",
+            (rel_id,),
+        ).fetchone()
+        return _relation_to_dict(row)
+
+
+def delete_relation(relation_id: int) -> bool:
+    with db.db() as conn:
+        cur = conn.execute("DELETE FROM company_relations WHERE id = ?", (int(relation_id),))
+        return cur.rowcount > 0
+
+
+def add_person(company_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    name = re.sub(r"\s+", " ", str(payload.get("name") or "")).strip()[:150]
+    if not name:
+        raise SearchValidationError("Bitte Namen der Schlüsselperson angeben.")
+    role = str(payload.get("role") or "Geschäftsführung").strip()[:80]
+    if role not in network.PERSON_ROLES:
+        role = "Sonstige"
+    since = str(payload.get("since") or "").strip()[:40]
+    until = str(payload.get("until") or "").strip()[:40]
+    notes = str(payload.get("notes") or "").strip()[:1000]
+    now = utcnow()
+    with db.db() as conn:
+        company = conn.execute("SELECT id, name FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if company is None:
+            raise LookupError("Unternehmen nicht gefunden.")
+        existing = conn.execute(
+            """SELECT 1 FROM company_people WHERE company_id = ? AND lower(name) = lower(?)
+               AND lower(role) = lower(?) AND (until = '' OR until IS NULL)""",
+            (company_id, name, role),
+        ).fetchone()
+        if existing:
+            raise SearchValidationError("Diese Person ist in dieser Rolle bereits erfasst.")
+        cur = conn.execute(
+            """INSERT INTO company_people(company_id, name, role, since, until, notes, is_demo, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, 0, ?)""",
+            (company_id, name, role, since, until, notes, now),
+        )
+        person_id = cur.lastrowid
+        conn.execute(
+            """INSERT INTO changes(company_id, detected_at, change_type, field, old_value, new_value, acknowledged)
+               VALUES (?, ?, 'management', 'person_added', '', ?, 0)""",
+            (company_id, now, f"{name} ({role})"),
+        )
+        row = conn.execute(
+            "SELECT p.*, c.name AS company_name FROM company_people p JOIN companies c ON c.id = p.company_id WHERE p.id = ?",
+            (person_id,),
+        ).fetchone()
+        result = _person_to_dict(row)
+    generate_company_insights(company_id)
+    return result
+
+
+def delete_person(person_id: int) -> bool:
+    with db.db() as conn:
+        row = conn.execute("SELECT * FROM company_people WHERE id = ?", (int(person_id),)).fetchone()
+        if row is None:
+            return False
+        conn.execute(
+            """INSERT INTO changes(company_id, detected_at, change_type, field, old_value, new_value, acknowledged)
+               VALUES (?, ?, 'management', 'person_removed', ?, '', 0)""",
+            (row["company_id"], utcnow(), f"{row['name']} ({row['role']})"),
+        )
+        cur = conn.execute("DELETE FROM company_people WHERE id = ?", (int(person_id),))
+        company_id = row["company_id"]
+    if cur.rowcount > 0:
+        generate_company_insights(company_id)
+    return cur.rowcount > 0
+
+
+def find_network_path(from_id: int, to_id: int) -> dict[str, Any]:
+    with db.db() as conn:
+        for cid in (from_id, to_id):
+            if conn.execute("SELECT 1 FROM companies WHERE id = ?", (int(cid),)).fetchone() is None:
+                raise LookupError("Start- oder Zielunternehmen nicht gefunden.")
+        graph = _network_graph_from_conn(conn, company_id=None)
+    return network.shortest_path(graph, from_id, to_id)
+
+
+# ── Publikationen & News ────────────────────────────────────────────────────
+
+def _publication_to_dict(row: Any) -> dict[str, Any]:
+    data = dict(row)
+    data["is_demo"] = bool(data.get("is_demo"))
+    return data
+
+
+def list_publications(company_id: int | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    limit = max(1, min(500, int(limit or 200)))
+    with db.db() as conn:
+        if company_id is not None:
+            rows = conn.execute(
+                """SELECT p.*, c.name AS company_name FROM publications p JOIN companies c ON c.id = p.company_id
+                   WHERE p.company_id = ? ORDER BY COALESCE(NULLIF(p.pub_date, ''), p.created_at) DESC, p.id DESC LIMIT ?""",
+                (company_id, limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT p.*, c.name AS company_name FROM publications p JOIN companies c ON c.id = p.company_id
+                   ORDER BY COALESCE(NULLIF(p.pub_date, ''), p.created_at) DESC, p.id DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+    return [_publication_to_dict(r) for r in rows]
+
+
+def add_publication(company_id: int, payload: dict[str, Any], *, is_demo: bool = False) -> dict[str, Any]:
+    category = (payload.get("category") or "sonstiges").strip().lower()
+    if category not in PUBLICATION_CATEGORY_VALUES:
+        raise SearchValidationError("Ungültige Publikationskategorie.")
+    title = re.sub(r"\s+", " ", str(payload.get("title") or "")).strip()[:300]
+    if not title:
+        raise SearchValidationError("Bitte einen Titel angeben.")
+    pub_date = str(payload.get("pub_date") or "").strip()[:40]
+    if not pub_date:
+        pub_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    source = str(payload.get("source") or "").strip()[:120]
+    url = str(payload.get("url") or "").strip()[:1000]
+    summary = str(payload.get("summary") or "").strip()[:2000]
+    now = utcnow()
+    with db.db() as conn:
+        company = conn.execute("SELECT id, name FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if company is None:
+            raise LookupError("Unternehmen nicht gefunden.")
+        cur = conn.execute(
+            """INSERT INTO publications(company_id, pub_date, category, title, source, url, summary, is_demo, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (company_id, pub_date, category, title, source, url, summary, 1 if is_demo else 0, now),
+        )
+        pub_id = cur.lastrowid
+        if not is_demo and category in ("kapital", "management"):
+            conn.execute(
+                """INSERT INTO changes(company_id, detected_at, change_type, field, old_value, new_value, acknowledged)
+                   VALUES (?, ?, ?, ?, '', ?, 0)""",
+                (company_id, now, category, f"publication:{category}", title),
+            )
+        row = conn.execute(
+            "SELECT p.*, c.name AS company_name FROM publications p JOIN companies c ON c.id = p.company_id WHERE p.id = ?",
+            (pub_id,),
+        ).fetchone()
+        result = _publication_to_dict(row)
+    if not is_demo:
+        generate_company_insights(company_id)
+    return result
+
+
+def delete_publication(publication_id: int) -> bool:
+    with db.db() as conn:
+        cur = conn.execute("DELETE FROM publications WHERE id = ?", (int(publication_id),))
+        return cur.rowcount > 0
+
+
+def refresh_news(company_id: int, fetcher: Any = None) -> dict[str, Any]:
+    with db.db() as conn:
+        company = conn.execute("SELECT id, name FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if company is None:
+            return {"added": 0, "fetched": 0, "error": "Unternehmen nicht gefunden.", "publications": []}
+    try:
+        fetch_fn = fetcher or news.fetch_news
+        items = fetch_fn(company["name"])
+    except Exception as exc:  # News-Fehler dürfen die App nie blockieren
+        return {
+            "added": 0,
+            "fetched": 0,
+            "error": str(exc),
+            "publications": list_publications(company_id),
+        }
+    added = 0
+    now = utcnow()
+    with db.db() as conn:
+        existing = conn.execute(
+            "SELECT title, url FROM publications WHERE company_id = ?", (company_id,)
+        ).fetchall()
+        seen_titles = {(r["title"] or "").casefold() for r in existing}
+        seen_urls = {(r["url"] or "").strip() for r in existing if r["url"]}
+        for item in items or []:
+            title = re.sub(r"\s+", " ", str(item.get("title") or "")).strip()[:300]
+            url = str(item.get("url") or "").strip()[:1000]
+            if not title or title.casefold() in seen_titles or (url and url in seen_urls):
+                continue
+            conn.execute(
+                """INSERT INTO publications(company_id, pub_date, category, title, source, url, summary, is_demo, created_at)
+                   VALUES (?, ?, 'news', ?, ?, ?, ?, 0, ?)""",
+                (
+                    company_id,
+                    str(item.get("pub_date") or "").strip()[:40],
+                    title,
+                    str(item.get("source") or "Google News").strip()[:120],
+                    url,
+                    str(item.get("summary") or "").strip()[:2000],
+                    now,
+                ),
+            )
+            seen_titles.add(title.casefold())
+            if url:
+                seen_urls.add(url)
+            added += 1
+    return {
+        "added": added,
+        "fetched": len(items or []),
+        "error": None,
+        "publications": list_publications(company_id),
+    }
+
+
+# ── Intelligente Suche & Lookalikes ─────────────────────────────────────────
+
+def interpret_search(text: str) -> dict[str, Any]:
+    parsed = intelligence.parse_natural_query(text)
+    params = dict(parsed["params"])
+    if params.get("state") and params["state"] not in portal.STATES:
+        params["state"] = ""
+    if params.get("register_type") and params["register_type"] not in portal.REGISTER_TYPES:
+        params["register_type"] = ""
+    if params.get("legal_form") and params["legal_form"] not in portal.LEGAL_FORM_CODES:
+        params["legal_form"] = ""
+    return {**parsed, "params": params}
+
+
+def find_lookalikes(company_id: int, limit: int = 12) -> dict[str, Any] | None:
+    limit = max(1, min(50, int(limit or 12)))
+    with db.db() as conn:
+        base_row = conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if base_row is None:
+            return None
+        base = dict(base_row)
+        rows = conn.execute("SELECT * FROM companies WHERE id != ? ORDER BY name COLLATE NOCASE", (company_id,)).fetchall()
+        watched = _watch_ids(conn)
+        scored = []
+        for row in rows:
+            cand = _company_to_dict(row, watched=row["id"] in watched)
+            score, reasons = intelligence.lookalike_score(base, cand)
+            if score > 0:
+                cand["lookalike_score"] = score
+                cand["reasons"] = reasons
+                scored.append(cand)
+    scored.sort(key=lambda c: (-c["lookalike_score"], c["name"].casefold()))
+    return {
+        "company_id": company_id,
+        "company_name": base.get("name", ""),
+        "items": scored[:limit],
+        "search_params": intelligence.build_lookalike_search_params(base),
+    }
+
+
+# ── Deep Dive (regelbasiert + optional LLM) ────────────────────────────────
+
+def _analysis_context(company_id: int) -> dict[str, Any] | None:
+    company = get_company(company_id)
+    if company is None:
+        return None
+    financials = get_financials(company_id) or finance.build_financials([])
+    network_data = get_company_network(company_id, depth=1) or {"graph": {"nodes": [], "edges": []}}
+    publications = list_publications(company_id)
+    lookalikes = (find_lookalikes(company_id) or {}).get("items", [])[:8]
+    return {
+        "company": company,
+        "financials": financials,
+        "network": network_data,
+        "publications": publications,
+        "changes": company.get("changes") or [],
+        "lookalikes": lookalikes,
+    }
+
+
+def _analysis_hash(context: dict[str, Any], llm: dict[str, Any]) -> str:
+    payload = {
+        "company": context["company"],
+        "financials": context["financials"],
+        "network": context["network"].get("graph", {}),
+        "publications": [{k: p.get(k) for k in ("id", "pub_date", "category", "title")} for p in context["publications"]],
+        "changes": [{k: c.get(k) for k in ("id", "detected_at", "field", "old_value", "new_value", "acknowledged")} for c in context["changes"]],
+        "lookalikes": [c.get("id") for c in context["lookalikes"]],
+        "llm": {"base_url": llm.get("base_url"), "model": llm.get("model")},
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+
+
+def _call_llm_chat(settings: dict[str, Any], messages: list[dict[str, str]]) -> dict[str, Any]:
+    base = settings["base_url"].rstrip("/")
+    url = base if base.endswith("/chat/completions") else base + "/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if settings.get("api_key"):
+        headers["Authorization"] = f"Bearer {settings['api_key']}"
+    payload = {"model": settings["model"], "messages": messages, "temperature": 0.2}
+    try:
+        response = requests.post(url, json=payload, headers=headers, timeout=config.LLM_TIMEOUT)
+    except requests.RequestException as exc:
+        raise RuntimeError(f"LLM nicht erreichbar: {exc}") from exc
+    if response.status_code != 200:
+        raise RuntimeError(f"LLM antwortet mit HTTP {response.status_code}: {response.text[:200]}")
+    try:
+        data = response.json()
+        content = data["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError("Unerwartete LLM-Antwortstruktur.") from exc
+    parsed = intelligence.extract_json_object(content if isinstance(content, str) else json.dumps(content))
+    if parsed is None:
+        raise RuntimeError("LLM-Antwort enthält kein gültiges JSON-Objekt.")
+    return parsed
+
+
+def _merge_llm_analysis(det: dict[str, Any], parsed: dict[str, Any], model: str) -> dict[str, Any]:
+    def text_or(value: Any, fallback: str) -> str:
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        return fallback
+
+    def list_or(value: Any, fallback: list[str]) -> list[str]:
+        if isinstance(value, list):
+            cleaned = [str(x).strip() for x in value if str(x).strip()]
+            if cleaned:
+                return cleaned[:8]
+        return fallback
+
+    merged = dict(det)
+    merged["mode"] = "llm"
+    merged["summary"] = text_or(parsed.get("summary"), det["summary"])
+    merged["business_model"] = {
+        **det["business_model"],
+        "summary": text_or(parsed.get("business_model"), det["business_model"]["summary"]),
+    }
+    merged["market"] = {
+        **det["market"],
+        "assessment": text_or(parsed.get("market"), det["market"]["assessment"]),
+    }
+    merged["positioning"] = {
+        **det["positioning"],
+        "assessment": text_or(parsed.get("positioning"), ""),
+    }
+    merged["customers"] = {
+        **det["customers"],
+        "hypothesis": text_or(parsed.get("customers"), det["customers"]["hypothesis"]),
+    }
+    merged["strengths"] = list_or(parsed.get("strengths"), det["strengths"])
+    merged["risks"] = list_or(parsed.get("risks"), det["risks"])
+    merged["opportunities"] = list_or(parsed.get("opportunities"), det["opportunities"])
+    merged["questions"] = list_or(parsed.get("questions"), det["questions"])
+    merged["provider_note"] = f"KI-gestützt mit Modell {model}; Fakten aus lokalen Register-/Finanzdaten."
+    merged["disclaimer"] = (
+        det["disclaimer"] + " KI-Anteile können ungenau sein – Aussagen bitte an den Fakten prüfen."
+    )
+    return merged
+
+
+def _deterministic_analysis(context: dict[str, Any]) -> dict[str, Any]:
+    return intelligence.build_deep_dive(
+        context["company"],
+        context["financials"],
+        context["network"].get("graph", {}),
+        context["publications"],
+        context["changes"],
+        context["lookalikes"],
+    )
+
+
+def generate_analysis(company_id: int, refresh: bool = False) -> dict[str, Any] | None:
+    context = _analysis_context(company_id)
+    if context is None:
+        return None
+    with db.db() as conn:
+        llm = _llm_settings(conn)
+        digest = _analysis_hash(context, llm)
+        if not refresh:
+            row = conn.execute("SELECT * FROM company_analyses WHERE company_id = ?", (company_id,)).fetchone()
+            if row and row["input_hash"] == digest:
+                content = load_json(row["content_json"], {})
+                return {
+                    **content,
+                    "generated_at": row["generated_at"],
+                    "provider": row["provider"],
+                    "model": row["model"],
+                    "input_hash": row["input_hash"],
+                    "cached": True,
+                }
+    det = _deterministic_analysis(context)
+    provider, model, content = "rules", "", det
+    if llm.get("base_url") and llm.get("model"):
+        try:
+            messages = intelligence.build_llm_messages(context["company"], context)
+            parsed = _call_llm_chat(llm, messages)
+            content = _merge_llm_analysis(det, parsed, llm["model"])
+            provider, model = "llm", llm["model"]
+        except Exception as exc:
+            content = dict(det)
+            content["llm_fallback"] = str(exc)[:300]
+            provider, model = "rules", ""
+    generated_at = utcnow()
+    with db.db() as conn:
+        conn.execute(
+            """INSERT INTO company_analyses(company_id, generated_at, provider, model, input_hash, content_json)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(company_id) DO UPDATE SET generated_at = excluded.generated_at,
+               provider = excluded.provider, model = excluded.model, input_hash = excluded.input_hash,
+               content_json = excluded.content_json""",
+            (company_id, generated_at, provider, model, digest, json.dumps(content, ensure_ascii=False)),
+        )
+    return {
+        **content,
+        "generated_at": generated_at,
+        "provider": provider,
+        "model": model,
+        "input_hash": digest,
+        "cached": False,
+    }
+
+
+def _stored_or_preview_analysis(context: dict[str, Any]) -> dict[str, Any]:
+    company_id = context["company"]["id"]
+    with db.db() as conn:
+        row = conn.execute("SELECT * FROM company_analyses WHERE company_id = ?", (company_id,)).fetchone()
+    if row:
+        content = load_json(row["content_json"], {})
+        return {
+            **content,
+            "generated_at": row["generated_at"],
+            "provider": row["provider"],
+            "model": row["model"],
+            "input_hash": row["input_hash"],
+            "cached": True,
+        }
+    det = _deterministic_analysis(context)
+    return {
+        **det,
+        "generated_at": None,
+        "provider": "rules",
+        "model": "",
+        "cached": False,
+    }
+
+
+# ── Insight Agent ───────────────────────────────────────────────────────────
+
+def _upsert_insight(
+    conn: Any,
+    *,
+    company_id: int | None,
+    category: str,
+    severity: str,
+    title: str,
+    body: str,
+    dedupe_key: str,
+    source: str = "rules",
+) -> None:
+    conn.execute(
+        """INSERT INTO insights(company_id, category, severity, title, body, source, dedupe_key, created_at, read_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+           ON CONFLICT(dedupe_key) DO UPDATE SET company_id = excluded.company_id, category = excluded.category,
+           severity = excluded.severity, title = excluded.title, body = excluded.body, source = excluded.source""",
+        (company_id, category, severity, title, body, source, dedupe_key, utcnow()),
+    )
+
+
+def generate_company_insights(company_id: int) -> int:
+    now = datetime.now(timezone.utc)
+    now_iso = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    cutoff = (now - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with db.db() as conn:
+        company = conn.execute("SELECT id, name FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if company is None:
+            return 0
+        company_name = company["name"]
+        fin = _financials_from_conn(conn, company_id) or {}
+        latest = fin.get("latest")
+        flags = (fin.get("risk") or {}).get("flags") or []
+        active_keys: list[str] = []
+        for flag in flags:
+            if flag["severity"] not in ("critical", "warning", "info"):
+                continue
+            key = f"fin:{company_id}:{latest['year']}:{flag['code']}"
+            active_keys.append(key)
+            _upsert_insight(
+                conn,
+                company_id=company_id,
+                category="finance",
+                severity=flag["severity"],
+                title=f"{company_name}: {flag['label']}",
+                body=flag["detail"],
+                dedupe_key=key,
+                source="rules",
+            )
+        change_count = conn.execute(
+            "SELECT COUNT(*) AS c FROM changes WHERE company_id = ? AND detected_at >= ?",
+            (company_id, cutoff),
+        ).fetchone()["c"]
+        if change_count >= 3:
+            key = f"changes:{company_id}:{now.strftime('%Y-%m')}"
+            active_keys.append(key)
+            _upsert_insight(
+                conn,
+                company_id=company_id,
+                category="monitoring",
+                severity="warning",
+                title=f"{company_name}: erhöhte Änderungsdynamik",
+                body=f"{change_count} Änderungen in den letzten 30 Tagen – Registerentwicklung eng verfolgen.",
+                dedupe_key=key,
+                source="rules",
+            )
+        watched = conn.execute(
+            "SELECT 1 FROM watchlist WHERE company_id = ? AND active = 1", (company_id,)
+        ).fetchone()
+        if watched and not latest:
+            key = f"data:{company_id}:missing_financials"
+            active_keys.append(key)
+            _upsert_insight(
+                conn,
+                company_id=company_id,
+                category="monitoring",
+                severity="info",
+                title=f"{company_name}: Finanzdaten fehlen",
+                body="Für eine Finanzbewertung Jahresabschluss-Kennzahlen erfassen oder als CSV/JSON importieren.",
+                dedupe_key=key,
+                source="rules",
+            )
+        if active_keys:
+            placeholders = ",".join("?" for _ in active_keys)
+            conn.execute(
+                f"DELETE FROM insights WHERE company_id = ? AND source = 'rules' AND dedupe_key NOT IN ({placeholders})",
+                (company_id, *active_keys),
+            )
+        else:
+            conn.execute("DELETE FROM insights WHERE company_id = ? AND source = 'rules'", (company_id,))
+    return len(active_keys)
+
+
+def generate_all_insights() -> dict[str, Any]:
+    with db.db() as conn:
+        company_ids = [r["id"] for r in conn.execute("SELECT id FROM companies ORDER BY id").fetchall()]
+    total = 0
+    for cid in company_ids:
+        total += generate_company_insights(cid)
+    return {"companies": len(company_ids), "insights": total, "generated_at": utcnow()}
+
+
+def _change_value_text(field: str, value: Any) -> str:
+    if value is None or value == "":
+        return "–"
+    if field == "history":
+        try:
+            arr = json.loads(value)
+            if isinstance(arr, list):
+                return " → ".join(
+                    f"{h.get('name', '')}{' (' + h.get('seat', '') + ')' if h.get('seat') else ''}"
+                    for h in arr if isinstance(h, dict)
+                )[:240] or "–"
+        except (ValueError, TypeError):
+            pass
+    if field == "documents":
+        try:
+            arr = json.loads(value)
+            if isinstance(arr, list):
+                return ", ".join(str(x) for x in arr)[:200] or "–"
+        except (ValueError, TypeError):
+            pass
+    return str(value)[:240]
+
+
+def _change_insight(ch: Any) -> dict[str, Any]:
+    cls = intelligence.classify_change(ch["field"], ch["change_type"], ch["old_value"], ch["new_value"])
+    label = CHANGE_FIELD_LABELS.get(ch["field"], cls["category_label"])
+    body = f"{label}: {_change_value_text(ch['field'], ch['old_value'])} → {_change_value_text(ch['field'], ch['new_value'])}"
+    return {
+        "id": f"ch_{ch['id']}",
+        "change_id": ch["id"],
+        "company_id": ch["company_id"],
+        "company_name": ch["company_name"],
+        "category": cls["category"],
+        "category_label": cls["category_label"],
+        "severity": cls["severity"],
+        "title": f"{ch['company_name']}: {cls['category_label']}",
+        "body": body,
+        "source": "register",
+        "kind": "change",
+        "created_at": ch["detected_at"],
+        "read": bool(ch["acknowledged"]),
+    }
+
+
+def _insight_row_to_dict(row: Any) -> dict[str, Any]:
+    category = row["category"]
+    return {
+        "id": f"ins_{row['id']}",
+        "insight_id": row["id"],
+        "company_id": row["company_id"],
+        "company_name": row["company_name"] if "company_name" in row.keys() else None,
+        "category": category,
+        "category_label": INSIGHT_CATEGORY_LABELS.get(category, category),
+        "severity": row["severity"],
+        "title": row["title"],
+        "body": row["body"],
+        "source": row["source"],
+        "kind": "insight",
+        "created_at": row["created_at"],
+        "read": row["read_at"] is not None,
+    }
+
+
+def list_insights(
+    limit: int = 100,
+    unread_only: bool = False,
+    category: str | None = None,
+    company_id: int | None = None,
+) -> dict[str, Any]:
+    limit = max(1, min(500, int(limit or 100)))
+    with db.db() as conn:
+        ins_sql = """SELECT i.*, c.name AS company_name FROM insights i
+                     LEFT JOIN companies c ON c.id = i.company_id WHERE 1=1"""
+        params: list[Any] = []
+        if unread_only:
+            ins_sql += " AND i.read_at IS NULL"
+        if company_id is not None:
+            ins_sql += " AND i.company_id = ?"
+            params.append(company_id)
+        ins_sql += " ORDER BY i.created_at DESC, i.id DESC LIMIT 500"
+        ins_rows = conn.execute(ins_sql, params).fetchall()
+        items = [_insight_row_to_dict(r) for r in ins_rows]
+
+        ch_sql = """SELECT ch.*, c.name AS company_name FROM changes ch
+                    JOIN companies c ON c.id = ch.company_id WHERE ch.acknowledged = 0"""
+        ch_params: list[Any] = []
+        if company_id is not None:
+            ch_sql += " AND ch.company_id = ?"
+            ch_params.append(company_id)
+        ch_sql += " ORDER BY ch.detected_at DESC, ch.id DESC LIMIT 300"
+        for row in conn.execute(ch_sql, ch_params).fetchall():
+            items.append(_change_insight(row))
+
+    items.sort(key=lambda x: x.get("created_at") or "", reverse=True)
+    summary = {
+        "total": len(items),
+        "unread": sum(1 for i in items if not i.get("read")),
+        "critical": sum(1 for i in items if i.get("severity") == "critical"),
+        "warning": sum(1 for i in items if i.get("severity") == "warning"),
+        "info": sum(1 for i in items if i.get("severity") == "info"),
+    }
+    filtered = items
+    if category:
+        filtered = [i for i in filtered if i.get("category") == category]
+    if unread_only:
+        filtered = [i for i in filtered if not i.get("read")]
+    return {
+        "items": filtered[:limit],
+        "summary": summary,
+        "categories": INSIGHT_CATEGORIES,
+    }
+
+
+def mark_insight_read(insight_id: str) -> bool:
+    raw = str(insight_id or "")
+    if raw.startswith("ch_"):
+        try:
+            return acknowledge_change(int(raw[3:]))
+        except ValueError:
+            return False
+    if raw.startswith("ins_"):
+        raw = raw[4:]
+    try:
+        numeric = int(raw)
+    except ValueError:
+        return False
+    with db.db() as conn:
+        cur = conn.execute(
+            "UPDATE insights SET read_at = COALESCE(read_at, ?) WHERE id = ?", (utcnow(), numeric)
+        )
+        return cur.rowcount > 0
+
+
+def mark_all_insights_read() -> dict[str, int]:
+    with db.db() as conn:
+        cur1 = conn.execute("UPDATE insights SET read_at = ? WHERE read_at IS NULL", (utcnow(),))
+        cur2 = conn.execute("UPDATE changes SET acknowledged = 1 WHERE acknowledged = 0")
+    return {"insights": cur1.rowcount, "changes": cur2.rowcount}
+
+
+# ── Vollständiges Firmenprofil ──────────────────────────────────────────────
+
+def _build_timeline(
+    company: dict[str, Any],
+    financials: dict[str, Any] | None,
+    publications: list[dict[str, Any]],
+    network_data: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    for h in company.get("history") or []:
+        events.append(
+            {
+                "date": company.get("first_seen") or "",
+                "kind": "history",
+                "title": f"Frühere Firmierung/Sitz: {h.get('name', '')}",
+                "detail": h.get("seat") or "",
+            }
+        )
+    for ch in company.get("changes") or []:
+        cls = intelligence.classify_change(ch.get("field"), ch.get("change_type"), ch.get("old_value"), ch.get("new_value"))
+        events.append(
+            {
+                "date": ch.get("detected_at") or "",
+                "kind": "change",
+                "title": f"{cls['category_label']}: {CHANGE_FIELD_LABELS.get(ch.get('field'), ch.get('field'))}",
+                "detail": f"{_change_value_text(ch.get('field'), ch.get('old_value'))} → {_change_value_text(ch.get('field'), ch.get('new_value'))}",
+            }
+        )
+    if financials:
+        for stmt in financials.get("statements") or []:
+            m = stmt.get("metrics") or {}
+            parts = []
+            if stmt.get("revenue") is not None:
+                parts.append(f"Umsatz {stmt['revenue']:,.0f}".replace(",", "."))
+            if m.get("margin") is not None:
+                parts.append(f"Marge {m['margin']:.1f} %")
+            if m.get("equity_ratio") is not None:
+                parts.append(f"EK-Quote {m['equity_ratio']:.1f} %")
+            events.append(
+                {
+                    "date": f"{int(stmt.get('year') or 0):04d}-12-31",
+                    "kind": "finance",
+                    "title": f"Jahresabschluss {stmt.get('year')}",
+                    "detail": " · ".join(parts) or "Finanzdaten erfasst",
+                }
+            )
+    for pub in publications:
+        events.append(
+            {
+                "date": pub.get("pub_date") or pub.get("created_at") or "",
+                "kind": "publication",
+                "title": pub.get("title") or "Publikation",
+                "detail": " · ".join(x for x in (pub.get("category"), pub.get("source")) if x),
+            }
+        )
+    if network_data:
+        for p in network_data.get("people") or []:
+            events.append(
+                {
+                    "date": p.get("since") or "",
+                    "kind": "person",
+                    "title": f"Schlüsselperson: {p.get('name')} ({p.get('role')})",
+                    "detail": p.get("notes") or "",
+                }
+            )
+        for r in network_data.get("relations") or []:
+            events.append(
+                {
+                    "date": r.get("since") or "",
+                    "kind": "relation",
+                    "title": f"{r.get('relation_label')}: {r.get('other_name') or r.get('display_name')}",
+                    "detail": (f"{r.get('share_percent'):g} %" if r.get("share_percent") is not None else "") + (f" · {r.get('notes')}" if r.get("notes") else ""),
+                }
+            )
+    events.sort(key=lambda e: e.get("date") or "", reverse=True)
+    return events[:120]
+
+
+def get_company_profile(company_id: int) -> dict[str, Any] | None:
+    context = _analysis_context(company_id)
+    if context is None:
+        return None
+    company = context["company"]
+    financials = context["financials"]
+    network_data = context["network"]
+    publications = context["publications"]
+    look = find_lookalikes(company_id) or {"items": [], "search_params": {}}
+    insights = list_insights(limit=30, company_id=company_id)
+    analysis = _stored_or_preview_analysis(context)
+    timeline = _build_timeline(company, financials, publications, network_data)
+    return {
+        "company": company,
+        "financials": financials,
+        "network": network_data,
+        "publications": publications,
+        "lookalikes": look,
+        "analysis": analysis,
+        "insights": insights,
+        "timeline": timeline,
+        "profile_version": 2,
+        "generated_at": utcnow(),
+    }

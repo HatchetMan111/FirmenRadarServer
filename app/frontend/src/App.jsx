@@ -16,6 +16,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   Info,
+  Sparkles,
+  Network as NetworkIcon,
+  Wallet,
 } from 'lucide-react'
 import { api } from './api'
 import { Spinner } from './components/ui'
@@ -25,22 +28,38 @@ import Watchlist from './pages/Watchlist'
 import Analytics from './pages/Analytics'
 import History from './pages/History'
 import Settings from './pages/Settings'
+import CompanyProfile from './pages/CompanyProfile'
+import InsightsPage from './pages/InsightsPage'
+import NetworkPage from './pages/NetworkPage'
+import FinancialsPage from './pages/FinancialsPage'
 
 const NAV = [
   { id: 'dashboard', label: 'Übersicht', icon: LayoutDashboard },
   { id: 'search', label: 'Suche', icon: SearchIcon },
   { id: 'watchlist', label: 'Watchlist', icon: Eye },
+  { id: 'insights', label: 'Insight Agent', icon: Sparkles },
+  { id: 'network', label: 'Netzwerk', icon: NetworkIcon },
+  { id: 'financials', label: 'Finanzen', icon: Wallet },
   { id: 'analytics', label: 'Auswertung', icon: BarChart3 },
   { id: 'history', label: 'Verlauf', icon: HistoryIcon },
   { id: 'settings', label: 'Einstellungen', icon: SettingsIcon },
 ]
 
-const PAGE_TITLES = Object.fromEntries(NAV.map((n) => [n.id, n.label]))
+const PAGE_TITLES = { ...Object.fromEntries(NAV.map((n) => [n.id, n.label])), company: 'Firmenprofil' }
 
 function parseHash() {
   const raw = window.location.hash.replace(/^#\/?/, '') || 'dashboard'
-  const [pageRaw, qs] = raw.split('?')
-  const page = NAV.some((n) => n.id === pageRaw) ? pageRaw : 'dashboard'
+  const [pathRaw, qs] = raw.split('?')
+  const companyMatch = pathRaw.match(/^company\/(\d+)$/)
+  if (companyMatch) {
+    return {
+      page: 'company',
+      companyId: Number(companyMatch[1]),
+      params: new URLSearchParams(qs || ''),
+      nonce: Date.now() + Math.random(),
+    }
+  }
+  const page = NAV.some((n) => n.id === pathRaw) ? pathRaw : 'dashboard'
   return { page, params: new URLSearchParams(qs || ''), nonce: Date.now() + Math.random() }
 }
 
@@ -245,6 +264,24 @@ export default function App() {
     setRoute({ page: 'search', params, nonce: Date.now() + Math.random() })
   }, [])
 
+  const openSearchParams = useCallback((searchParams) => {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(searchParams || {})) {
+      if (value === '' || value === null || value === undefined || value === false) continue
+      params.set(key, value === true ? 'true' : String(value))
+    }
+    const qs = params.toString()
+    window.location.hash = `#/search${qs ? `?${qs}` : ''}`
+    setRoute({ page: 'search', params, nonce: Date.now() + Math.random() })
+  }, [])
+
+  const openCompany = useCallback((companyId) => {
+    const id = Number(companyId)
+    if (!id) return
+    window.location.hash = `#/company/${id}`
+    setRoute({ page: 'company', companyId: id, params: new URLSearchParams(), nonce: Date.now() + Math.random() })
+  }, [])
+
   const logout = async () => {
     try {
       await api('/api/auth/logout', { method: 'POST' })
@@ -291,8 +328,8 @@ export default function App() {
 
   const quota = meta.quota || { used: 0, limit: 20, remaining: 20 }
   const quotaTone = quota.remaining === 0 ? 'red' : quota.remaining <= quota.limit * 0.25 ? 'amber' : 'green'
-  const pageProps = { meta, refreshMeta, navigate, openSearch, toast: showToast, dark }
-  const currentPage = NAV.find((n) => n.id === route.page)
+  const pageProps = { meta, refreshMeta, navigate, openSearch, openSearchParams, openCompany, toast: showToast, dark }
+  const currentPage = route.page === 'company' ? { label: 'Firmenprofil' } : NAV.find((n) => n.id === route.page)
 
   return (
     <div className="app-shell">
@@ -382,6 +419,10 @@ export default function App() {
             />
           )}
           {route.page === 'watchlist' && <Watchlist {...pageProps} />}
+          {route.page === 'insights' && <InsightsPage {...pageProps} />}
+          {route.page === 'network' && <NetworkPage {...pageProps} />}
+          {route.page === 'financials' && <FinancialsPage {...pageProps} />}
+          {route.page === 'company' && <CompanyProfile companyId={route.companyId} {...pageProps} />}
           {route.page === 'analytics' && <Analytics {...pageProps} />}
           {route.page === 'history' && <History {...pageProps} />}
           {route.page === 'settings' && <Settings {...pageProps} />}
